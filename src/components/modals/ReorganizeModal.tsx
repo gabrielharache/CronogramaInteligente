@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { PontoEstudo, Cronograma, TipoEstudo } from '../../types';
-import { hojeStr, formatarDataBr, getDiaDaSemana } from '../../utils/helpers';
+import { hojeStr, formatarDataBr, getDiaDaSemana, getTipoEstudoConfig } from '../../utils/helpers';
 import { 
   FixedWeeklySchedule,
   FixedWeeklySlot,
@@ -34,17 +34,19 @@ import {
   Bookmark, 
   BookmarkPlus, 
   ArrowRight,
-  Scale,
-  FileText,
-  Gavel,
-  Sliders,
-  RefreshCw,
-  Clock,
-  AlertCircle,
-  Split,
-  CheckSquare,
-  Square,
-  RotateCcw
+  Scale, 
+  Landmark,
+  Search,
+  FileText, 
+  Gavel, 
+  Sliders, 
+  RefreshCw, 
+  Clock, 
+  AlertCircle, 
+  Split, 
+  CheckSquare, 
+  Square, 
+  RotateCcw 
 } from 'lucide-react';
 
 interface ReorganizeModalProps {
@@ -56,6 +58,7 @@ interface ReorganizeModalProps {
   onApplyReorganize: (updatedPoints: PontoEstudo[]) => void;
   globalMateriaOrder?: string[];
   onUpdateMateriaOrder?: (order: string[]) => void;
+  onBatchUpdatePontos?: (ids: string[], update: Partial<PontoEstudo>) => void;
 }
 
 const DIAS_CONFIG = [
@@ -76,10 +79,11 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
   materiasCores = {},
   onApplyReorganize,
   globalMateriaOrder,
-  onUpdateMateriaOrder
+  onUpdateMateriaOrder,
+  onBatchUpdatePontos
 }) => {
   // Navigation / Tabs
-  const [activeTab, setActiveTab] = useState<'grade_fixa' | 'ciclo' | 'empurrar' | 'preview'>('grade_fixa');
+  const [activeTab, setActiveTab] = useState<'grade_fixa' | 'ciclo' | 'empurrar' | 'tipos_lote' | 'preview'>('grade_fixa');
   const [startDate, setStartDate] = useState<string>(hojeStr());
   
   // Scope: 'pending' (apenas não estudados) ou 'all' (todos os tópicos inclusive concluídos)
@@ -91,10 +95,29 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
   // Split management toggle: preserve multi-session splits or unify them
   const [preserveSplitSessions, setPreserveSplitSessions] = useState<boolean>(true);
 
+  // Synced local copy of points reactive to internal batch modifications
+  const [localPontos, setLocalPontos] = useState<PontoEstudo[]>(pontos);
+  useEffect(() => {
+    if (isOpen) {
+      setLocalPontos(pontos);
+    }
+  }, [isOpen, pontos]);
+
+  // Batch type alteration states inside ReorganizeModal
+  const [batchScopeMode, setBatchScopeMode] = useState<'materia' | 'tipo_atual' | 'manual'>('materia');
+  const [batchSelectedMateria, setBatchSelectedMateria] = useState<string>('todas');
+  const [batchOnlyPending, setBatchOnlyPending] = useState<boolean>(true);
+  const [batchSourceType, setBatchSourceType] = useState<TipoEstudo>('lei_seca');
+  const [batchTargetType, setBatchTargetType] = useState<TipoEstudo>('doutrina');
+  const [batchSearchQuery, setBatchSearchQuery] = useState<string>('');
+  const [batchFilterMateria, setBatchFilterMateria] = useState<string>('todas');
+  const [batchFilterType, setBatchFilterType] = useState<TipoEstudo | 'todos'>('todos');
+  const [batchManualSelection, setBatchManualSelection] = useState<Set<string>>(new Set());
+
   // Available materias
   const allMaterias = useMemo(() => {
-    return (Array.from(new Set(pontos.map(p => p.materia))) as string[]).sort((a, b) => a.localeCompare(b, 'pt'));
-  }, [pontos]);
+    return (Array.from(new Set(localPontos.map(p => p.materia))) as string[]).sort((a, b) => a.localeCompare(b, 'pt'));
+  }, [localPontos]);
 
   // Selected materias to be placed in calendar. Unselected will be removed from calendar and kept only in "Matérias" tab!
   const [selectedMaterias, setSelectedMaterias] = useState<string[]>([]);
@@ -138,6 +161,57 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
     setFeedbackMsg({ type, text });
     setTimeout(() => setFeedbackMsg(null), 3000);
   };
+
+  // Batch type operations handlers
+  const handleBatchConvert = useCallback((ids: string[], newTipo: TipoEstudo) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setLocalPontos(prev => prev.map(p => idSet.has(p.id) ? { ...p, tipoEstudo: newTipo, updatedAt: Date.now() } : p));
+    if (onBatchUpdatePontos) {
+      onBatchUpdatePontos(ids, { tipoEstudo: newTipo });
+    }
+    const cfg = getTipoEstudoConfig(newTipo);
+    showFeedback(`${ids.length} ${ids.length === 1 ? 'tópico alterado' : 'tópicos alterados'} para ${cfg.label} (${cfg.colorDescription}) com sucesso!`);
+  }, [onBatchUpdatePontos]);
+
+  const handleSinglePointTypeChange = useCallback((pointId: string, newTipo: TipoEstudo) => {
+    setLocalPontos(prev => prev.map(p => p.id === pointId ? { ...p, tipoEstudo: newTipo, updatedAt: Date.now() } : p));
+    if (onBatchUpdatePontos) {
+      onBatchUpdatePontos([pointId], { tipoEstudo: newTipo });
+    }
+    const cfg = getTipoEstudoConfig(newTipo);
+    showFeedback(`Tópico alterado para ${cfg.label}!`);
+  }, [onBatchUpdatePontos]);
+
+  // Points computed for batch by subject
+  const affectedPointsByMateria = useMemo(() => {
+    return localPontos.filter(p => {
+      if (batchSelectedMateria !== 'todas' && p.materia !== batchSelectedMateria) return false;
+      if (batchOnlyPending && isConcluido(p)) return false;
+      return true;
+    });
+  }, [localPontos, batchSelectedMateria, batchOnlyPending, isConcluido]);
+
+  // Points computed for manual list with search & filter
+  const manualFilteredPontos = useMemo(() => {
+    let list = localPontos;
+    if (batchFilterMateria !== 'todas') {
+      list = list.filter(p => p.materia === batchFilterMateria);
+    }
+    if (batchFilterType !== 'todos') {
+      list = list.filter(p => (p.tipoEstudo || 'doutrina') === batchFilterType);
+    }
+    if (batchSearchQuery.trim()) {
+      const q = batchSearchQuery.toLowerCase();
+      list = list.filter(p => 
+        p.titulo.toLowerCase().includes(q) || 
+        p.materia.toLowerCase().includes(q) ||
+        (p.artigosLei && p.artigosLei.toLowerCase().includes(q)) ||
+        (p.jurisprudenciaRef && p.jurisprudenciaRef.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [localPontos, batchFilterMateria, batchFilterType, batchSearchQuery]);
 
   // Sync state on modal open
   useEffect(() => {
@@ -205,26 +279,26 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
 
   // Points target list based on selectedMaterias and scope
   const targetPointsToSchedule = useMemo(() => {
-    return pontos.filter(p => {
+    return localPontos.filter(p => {
       if (!selectedMaterias.includes(p.materia)) return false;
       if (scope === 'pending') {
         return !isConcluido(p);
       }
       return true; // scope === 'all' includes both pending and completed
     });
-  }, [pontos, selectedMaterias, scope, isConcluido]);
+  }, [localPontos, selectedMaterias, scope, isConcluido]);
 
   const completedPointsCount = useMemo(() => {
-    return pontos.filter(p => isConcluido(p) && selectedMaterias.includes(p.materia)).length;
-  }, [pontos, selectedMaterias, isConcluido]);
+    return localPontos.filter(p => isConcluido(p) && selectedMaterias.includes(p.materia)).length;
+  }, [localPontos, selectedMaterias, isConcluido]);
 
   const pendingPointsCount = useMemo(() => {
-    return pontos.filter(p => !isConcluido(p) && selectedMaterias.includes(p.materia)).length;
-  }, [pontos, selectedMaterias, isConcluido]);
+    return localPontos.filter(p => !isConcluido(p) && selectedMaterias.includes(p.materia)).length;
+  }, [localPontos, selectedMaterias, isConcluido]);
 
   const unselectedPointsCount = useMemo(() => {
-    return pontos.filter(p => !selectedMaterias.includes(p.materia)).length;
-  }, [pontos, selectedMaterias]);
+    return localPontos.filter(p => !selectedMaterias.includes(p.materia)).length;
+  }, [localPontos, selectedMaterias]);
 
   // Identify topics that have been divided into multiple sessions (Split)
   const dividedPointsCount = useMemo(() => {
@@ -234,8 +308,8 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
   // Points with past dates that are not finished (Atrasados)
   const atrasadosPoints = useMemo(() => {
     const today = hojeStr();
-    return pontos.filter(p => !isConcluido(p) && p.data && p.data < today && selectedMaterias.includes(p.materia));
-  }, [pontos, selectedMaterias, isConcluido]);
+    return localPontos.filter(p => !isConcluido(p) && p.data && p.data < today && selectedMaterias.includes(p.materia));
+  }, [localPontos, selectedMaterias, isConcluido]);
 
   // Active study days for Ciclo mode
   const activeCycleStudyDays = useMemo(() => {
@@ -500,7 +574,7 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
     const finalPointsList: PontoEstudo[] = [];
 
     // Process all points in the schedule
-    pontos.forEach(p => {
+    localPontos.forEach(p => {
       // 1. UNSELECTED SUBJECTS:
       // Remove from calendar dates! They remain accessible in the "Matérias" tab.
       if (!selectedMaterias.includes(p.materia)) {
@@ -654,6 +728,19 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
 
             <button
               type="button"
+              onClick={() => setActiveTab('tipos_lote')}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                activeTab === 'tipos_lote'
+                  ? 'bg-white text-zinc-950 shadow-xs'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-amber-600" />
+              <span>4. Tipos em Lote</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('preview')}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'preview'
@@ -662,7 +749,7 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>4. Pré-visualização</span>
+              <span>5. Pré-visualização</span>
               <span className="text-[10px] bg-zinc-800 text-zinc-200 px-1.5 py-0.2 rounded font-mono">
                 {orderedPoints.length}
               </span>
@@ -1271,7 +1358,461 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
             </div>
           )}
 
-          {/* TAB 4: PRÉ-VISUALIZAÇÃO INTERATIVA */}
+          {/* TAB 4: ALTERAR TIPOS DE ESTUDO EM LOTE */}
+          {activeTab === 'tipos_lote' && (
+            <div className="space-y-4">
+              {/* Header Info */}
+              <div className="pb-1">
+                <h4 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-amber-600" />
+                  <span>Configurar e Alterar Tipos de Estudo em Lote</span>
+                </h4>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Alterne seus tópicos entre Doutrina, Lei Seca e Jurisprudência em lote ou individualmente.
+                </p>
+              </div>
+
+              {/* Type Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* 1. Doutrina */}
+                <div className="p-3.5 rounded-2xl bg-white border border-zinc-200 shadow-2xs">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 bg-orange-50 rounded-lg text-[#EA580C] shadow-2xs">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-bold text-zinc-900">Doutrina</h5>
+                      </div>
+                    </div>
+                    <span className="text-base font-black font-mono text-zinc-900">
+                      {localPontos.filter(p => (p.tipoEstudo || 'doutrina') === 'doutrina').length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Livros, manuais, resumos e teoria aprofundada dos tópicos.
+                  </p>
+                </div>
+
+                {/* 2. Lei Seca */}
+                <div className="p-3.5 rounded-2xl bg-white border border-zinc-200 shadow-2xs">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 bg-zinc-100 rounded-lg text-[#71717A] shadow-2xs">
+                        <Scale className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-bold text-zinc-900">Lei Seca</h5>
+                      </div>
+                    </div>
+                    <span className="text-base font-black font-mono text-zinc-900">
+                      {localPontos.filter(p => p.tipoEstudo === 'lei_seca').length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Leitura de legislação pura, códigos, normas e Constituição.
+                  </p>
+                </div>
+
+                {/* 3. Jurisprudência */}
+                <div className="p-3.5 rounded-2xl bg-white border border-zinc-200 shadow-2xs">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 bg-rose-50 rounded-lg text-[#8C1C2C] shadow-2xs">
+                        <Landmark className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-bold text-zinc-900">Jurisprudência</h5>
+                      </div>
+                    </div>
+                    <span className="text-base font-black font-mono text-zinc-900">
+                      {localPontos.filter(p => p.tipoEstudo === 'jurisprudencia').length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Súmulas vinculantes, teses repetitivas e informativos de tribunais.
+                  </p>
+                </div>
+              </div>
+
+              {/* Batch Operations Card */}
+              <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+                {/* Mode Selector Tabs */}
+                <div className="flex items-center justify-between border-b border-zinc-200 pb-3 flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sliders className="w-4 h-4 text-zinc-700" />
+                    <h4 className="text-xs font-bold text-zinc-900 uppercase tracking-wider">
+                      Ferramentas de Alteração
+                    </h4>
+                  </div>
+
+                  <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setBatchScopeMode('materia')}
+                      className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                        batchScopeMode === 'materia' ? 'bg-white text-zinc-950 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      Por Disciplina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchScopeMode('tipo_atual')}
+                      className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                        batchScopeMode === 'tipo_atual' ? 'bg-white text-zinc-950 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      Por Tipo Atual
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchScopeMode('manual')}
+                      className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                        batchScopeMode === 'manual' ? 'bg-white text-zinc-950 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      Seleção Manual / Busca
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mode A: Por Disciplina */}
+                {batchScopeMode === 'materia' && (
+                  <div className="space-y-4 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div>
+                        <label className="block text-xs font-bold text-zinc-700 mb-1">
+                          Escolha a Disciplina:
+                        </label>
+                        <select
+                          value={batchSelectedMateria}
+                          onChange={e => setBatchSelectedMateria(e.target.value)}
+                          className="w-full px-3 py-2 text-xs font-semibold bg-zinc-50 border border-zinc-300 rounded-xl text-zinc-900 focus:outline-hidden focus:border-zinc-900"
+                        >
+                          <option value="todas">Todas as disciplinas ({localPontos.length} tópicos)</option>
+                          {allMaterias.map(m => {
+                            const count = localPontos.filter(p => p.materia === m).length;
+                            return (
+                              <option key={m} value={m}>
+                                {m} ({count} tópicos)
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-2 pb-2">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={batchOnlyPending}
+                            onChange={e => setBatchOnlyPending(e.target.checked)}
+                            className="w-4 h-4 text-zinc-900 rounded border-zinc-300 focus:ring-zinc-900 cursor-pointer"
+                          />
+                          <span>Apenas tópicos não concluídos (pendentes)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
+                      <span className="text-xs font-bold text-zinc-800 block">
+                        Converter os {affectedPointsByMateria.length} tópicos selecionados para:
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleBatchConvert(affectedPointsByMateria.map(p => p.id), 'doutrina')}
+                          className="p-3 rounded-xl bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-200 font-bold text-xs flex items-center justify-center gap-2 shadow-2xs cursor-pointer transition-all"
+                        >
+                          <BookOpen className="w-4 h-4 text-[#EA580C]" />
+                          <span>Definir como Doutrina</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleBatchConvert(affectedPointsByMateria.map(p => p.id), 'lei_seca')}
+                          className="p-3 rounded-xl bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-200 font-bold text-xs flex items-center justify-center gap-2 shadow-2xs cursor-pointer transition-all"
+                        >
+                          <Scale className="w-4 h-4 text-[#71717A]" />
+                          <span>Definir como Lei Seca</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleBatchConvert(affectedPointsByMateria.map(p => p.id), 'jurisprudencia')}
+                          className="p-3 rounded-xl bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-200 font-bold text-xs flex items-center justify-center gap-2 shadow-2xs cursor-pointer transition-all"
+                        >
+                          <Landmark className="w-4 h-4 text-[#8C1C2C]" />
+                          <span>Definir como Jurisprudência</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Mode B: Por Tipo Atual */}
+                {batchScopeMode === 'tipo_atual' && (
+                  <div className="space-y-4 pt-1">
+                    <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
+                      <p className="text-xs text-zinc-600">
+                        Substitua todos os tópicos de um determinado tipo por outro tipo em uma única etapa:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                        <div>
+                          <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">
+                            Mudar todos os que são atualmente:
+                          </label>
+                          <select
+                            value={batchSourceType}
+                            onChange={e => setBatchSourceType(e.target.value as TipoEstudo)}
+                            className="w-full px-3 py-2 text-xs font-semibold bg-white border border-zinc-300 rounded-xl text-zinc-900 focus:outline-hidden"
+                          >
+                            <option value="lei_seca">Lei Seca ({localPontos.filter(p => p.tipoEstudo === 'lei_seca').length} tópicos)</option>
+                            <option value="doutrina">Doutrina ({localPontos.filter(p => (p.tipoEstudo || 'doutrina') === 'doutrina').length} tópicos)</option>
+                            <option value="jurisprudencia">Jurisprudência ({localPontos.filter(p => p.tipoEstudo === 'jurisprudencia').length} tópicos)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">
+                            Para o novo tipo:
+                          </label>
+                          <select
+                            value={batchTargetType}
+                            onChange={e => setBatchTargetType(e.target.value as TipoEstudo)}
+                            className="w-full px-3 py-2 text-xs font-semibold bg-white border border-zinc-300 rounded-xl text-zinc-900 focus:outline-hidden"
+                          >
+                            <option value="doutrina">Doutrina</option>
+                            <option value="lei_seca">Lei Seca</option>
+                            <option value="jurisprudencia">Jurisprudência</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={batchSourceType === batchTargetType}
+                          onClick={() => {
+                            const matching = localPontos.filter(p => (p.tipoEstudo || 'doutrina') === batchSourceType);
+                            handleBatchConvert(matching.map(p => p.id), batchTargetType);
+                          }}
+                          className="px-4 py-2 text-xs font-bold bg-zinc-900 hover:bg-black disabled:opacity-50 text-white rounded-xl shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Aplicar Substituição em Massa</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Mode C: Seleção Manual / Busca */}
+                {batchScopeMode === 'manual' && (
+                  <div className="space-y-3 pt-1">
+                    {/* Controls Bar */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                        <input
+                          type="text"
+                          value={batchSearchQuery}
+                          onChange={e => setBatchSearchQuery(e.target.value)}
+                          placeholder="Filtrar por nome do tópico, artigos ou tribunal..."
+                          className="w-full pl-9 pr-3 py-1.5 text-xs bg-zinc-50 border border-zinc-300 rounded-xl text-zinc-900 focus:outline-hidden focus:border-zinc-900 font-medium"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={batchFilterMateria}
+                          onChange={e => setBatchFilterMateria(e.target.value)}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-zinc-50 border border-zinc-300 rounded-xl text-zinc-800"
+                        >
+                          <option value="todas">Todas as matérias</option>
+                          {allMaterias.map(m => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={batchFilterType}
+                          onChange={e => setBatchFilterType(e.target.value as any)}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-zinc-50 border border-zinc-300 rounded-xl text-zinc-800"
+                        >
+                          <option value="todos">Todos os tipos</option>
+                          <option value="doutrina">Apenas Doutrina</option>
+                          <option value="lei_seca">Apenas Lei Seca</option>
+                          <option value="jurisprudencia">Apenas Jurisprudência</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Selection Stats and Action Bar */}
+                    <div className="flex items-center justify-between flex-wrap gap-2 py-2 px-3 bg-zinc-100 rounded-xl text-xs">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const filteredIds = manualFilteredPontos.map(p => p.id);
+                            setBatchManualSelection(new Set(filteredIds));
+                          }}
+                          className="font-bold text-zinc-800 hover:text-black underline cursor-pointer"
+                        >
+                          Selecionar {manualFilteredPontos.length} filtrados
+                        </button>
+                        <span className="text-zinc-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setBatchManualSelection(new Set())}
+                          className="text-zinc-600 hover:text-zinc-900 cursor-pointer"
+                        >
+                          Desmarcar todos
+                        </button>
+                        <span className="text-zinc-500 font-mono">
+                          ({batchManualSelection.size} selecionados)
+                        </span>
+                      </div>
+
+                      {batchManualSelection.size > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-zinc-500">Definir como:</span>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchConvert(Array.from(batchManualSelection), 'doutrina')}
+                            className="px-2.5 py-1 text-[11px] font-bold bg-white text-zinc-800 border border-zinc-200 rounded-lg hover:bg-zinc-50 cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />
+                            <span>Doutrina</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchConvert(Array.from(batchManualSelection), 'lei_seca')}
+                            className="px-2.5 py-1 text-[11px] font-bold bg-white text-zinc-800 border border-zinc-200 rounded-lg hover:bg-zinc-50 cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <Scale className="w-3.5 h-3.5 text-[#71717A]" />
+                            <span>Lei Seca</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchConvert(Array.from(batchManualSelection), 'jurisprudencia')}
+                            className="px-2.5 py-1 text-[11px] font-bold bg-white text-zinc-800 border border-zinc-200 rounded-lg hover:bg-zinc-50 cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />
+                            <span>Jurisprudência</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Topics Checklist List */}
+                    <div className="border border-zinc-200 rounded-xl overflow-hidden max-h-72 overflow-y-auto divide-y divide-zinc-100">
+                      {manualFilteredPontos.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-zinc-400">
+                          Nenhum tópico encontrado com os filtros atuais.
+                        </div>
+                      ) : (
+                        manualFilteredPontos.map(item => {
+                          const isSelected = batchManualSelection.has(item.id);
+                          const materiaCor = materiasCores[item.materia] || '#d97706';
+
+                          return (
+                            <div
+                              key={item.id}
+                              className={`flex items-center justify-between p-2.5 hover:bg-zinc-50 transition-colors gap-3 ${
+                                isSelected ? 'bg-amber-50/40' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBatchManualSelection(prev => {
+                                      const next = new Set(prev);
+                                      if (next.has(item.id)) next.delete(item.id);
+                                      else next.add(item.id);
+                                      return next;
+                                    });
+                                  }}
+                                  className="text-zinc-500 hover:text-zinc-900 cursor-pointer shrink-0"
+                                >
+                                  {isSelected ? (
+                                    <CheckSquare className="w-4 h-4 text-zinc-900" />
+                                  ) : (
+                                    <Square className="w-4 h-4 text-zinc-400" />
+                                  )}
+                                </button>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span
+                                      className="text-[10px] font-bold px-1.5 py-0.2 rounded text-white shrink-0"
+                                      style={{ backgroundColor: materiaCor }}
+                                    >
+                                      {item.materia}
+                                    </span>
+                                    <span className="text-xs font-semibold text-zinc-900 truncate">
+                                      {item.titulo}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Quick Type Selector / Switcher */}
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSinglePointTypeChange(item.id, 'doutrina')}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                    (item.tipoEstudo || 'doutrina') === 'doutrina'
+                                      ? 'bg-zinc-900 text-white shadow-2xs font-extrabold'
+                                      : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  }`}
+                                  title="Mudar para Doutrina"
+                                >
+                                  <BookOpen className={`w-3 h-3 ${(item.tipoEstudo || 'doutrina') === 'doutrina' ? 'text-orange-400' : 'text-[#EA580C]'}`} />
+                                  <span>Doutrina</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSinglePointTypeChange(item.id, 'lei_seca')}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                    item.tipoEstudo === 'lei_seca'
+                                      ? 'bg-zinc-900 text-white shadow-2xs font-extrabold'
+                                      : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  }`}
+                                  title="Mudar para Lei Seca"
+                                >
+                                  <Scale className={`w-3 h-3 ${item.tipoEstudo === 'lei_seca' ? 'text-zinc-300' : 'text-[#71717A]'}`} />
+                                  <span>Lei Seca</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSinglePointTypeChange(item.id, 'jurisprudencia')}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                    item.tipoEstudo === 'jurisprudencia'
+                                      ? 'bg-zinc-900 text-white shadow-2xs font-extrabold'
+                                      : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  }`}
+                                  title="Mudar para Jurisprudência"
+                                >
+                                  <Landmark className={`w-3 h-3 ${item.tipoEstudo === 'jurisprudencia' ? 'text-rose-300' : 'text-[#8C1C2C]'}`} />
+                                  <span>Jurisprudência</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: PRÉ-VISUALIZAÇÃO INTERATIVA */}
           {activeTab === 'preview' && (
             <div className="space-y-4">
               {/* Metrics Summary Header */}
@@ -1387,9 +1928,13 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
                             const cor = materiasCores[t.materia] || '#d97706';
                             const datesForT = datesByPointId[t.id] || [];
                             const sessionIdx = datesForT.indexOf(d.data);
+                            const tipoCfg = getTipoEstudoConfig(t.tipoEstudo);
 
                             return (
-                              <div key={`${t.id}_${d.data}_${tIdx}`} className="p-2 bg-white border border-zinc-200 rounded-lg text-xs space-y-1 shadow-2xs">
+                              <div 
+                                key={`${t.id}_${d.data}_${tIdx}`} 
+                                className="p-2 bg-white border border-zinc-200 rounded-lg text-xs space-y-1 shadow-2xs"
+                              >
                                 <div className="flex items-center justify-between gap-1">
                                   <div className="flex items-center gap-1.5 min-w-0">
                                     <span 
@@ -1404,13 +1949,16 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  {t.tipoEstudo && (
+                                  <div className="flex items-center gap-1 text-[10px] text-zinc-500 font-semibold">
+                                    {(t.tipoEstudo || 'doutrina') === 'lei_seca' && <Scale className="w-3.5 h-3.5 text-[#71717A]" />}
+                                    {(t.tipoEstudo || 'doutrina') === 'jurisprudencia' && <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />}
+                                    {(t.tipoEstudo || 'doutrina') === 'doutrina' && <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />}
                                     <span className="text-[9px] uppercase font-bold text-zinc-400">
-                                      {t.tipoEstudo === 'lei_seca' ? 'Lei' : t.tipoEstudo === 'jurisprudencia' ? 'Juris' : 'Doutrina'}
+                                      {tipoCfg.shortLabel}
                                     </span>
-                                  )}
+                                  </div>
                                 </div>
-                                <p className="text-[11px] text-zinc-800 font-medium line-clamp-2 leading-snug">
+                                <p className="text-[11px] text-zinc-900 font-medium line-clamp-2 leading-snug">
                                   {t.titulo}
                                 </p>
                               </div>
@@ -1431,6 +1979,7 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
                       const cor = materiasCores[pt.materia] || '#d97706';
                       const datesForPt = datesByPointId[pt.id] || [];
                       const sessionIdx = datesForPt.indexOf(calculatedDates[idx]);
+                      const tipoCfg = getTipoEstudoConfig(pt.tipoEstudo);
 
                       return (
                         <div key={`${pt.id}_${idx}`} className="py-2 px-1 flex items-center justify-between text-xs gap-2">
@@ -1442,6 +1991,12 @@ export const ReorganizeModal: React.FC<ReorganizeModalProps> = ({
                             >
                               {pt.materia}
                             </span>
+                            <div className="flex items-center gap-1 text-[10px] text-zinc-500 font-medium shrink-0">
+                              {(pt.tipoEstudo || 'doutrina') === 'lei_seca' && <Scale className="w-3.5 h-3.5 text-[#71717A]" />}
+                              {(pt.tipoEstudo || 'doutrina') === 'jurisprudencia' && <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />}
+                              {(pt.tipoEstudo || 'doutrina') === 'doutrina' && <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />}
+                              <span className="text-[9px] uppercase font-bold text-zinc-400">{tipoCfg.shortLabel}</span>
+                            </div>
                             {datesForPt.length > 1 && sessionIdx !== -1 && (
                               <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
                                 Parte {sessionIdx + 1}/{datesForPt.length}

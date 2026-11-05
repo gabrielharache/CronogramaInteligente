@@ -148,11 +148,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   const examInfo = calculateDaysToExam();
 
-  // Find "Hoje" point: either point matching hoje, or first pending point
-  const hojePonto = activeCronogramaPoints.find(p => p.data === hoje) || 
-                    activeCronogramaPoints.find(p => !p.lido) || 
-                    activeCronogramaPoints[2] || 
-                    activeCronogramaPoints[0];
+  // Find "Hoje" point: either pending point matching hoje, or any point matching hoje, or first overdue pending point
+  const isPointForToday = (p: PontoEstudo) => p.data === hoje || (Array.isArray(p.datas) && p.datas.includes(hoje));
+  const hojePonto = activeCronogramaPoints.find(p => isPointForToday(p) && !p.lido) || 
+                    activeCronogramaPoints.find(p => isPointForToday(p)) || 
+                    activeCronogramaPoints.find(p => !p.lido && Boolean(p.data) && p.data < hoje);
 
   // Portuguese formatted date string: e.g. "Qua, 2 de setembro de 2026"
   const formattedTodayDate = (() => {
@@ -165,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
       'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
     ];
     const weekDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-    const d = new Date(parseInt(year, 10), monthIdx, day);
+    const d = new Date(parseInt(year, 10), monthIdx, day, 12, 0, 0);
     const wday = weekDays[d.getDay()];
     return `${wday}, ${day} de ${monthNames[monthIdx]} de ${year}`;
   })();
@@ -174,10 +174,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (!hojePonto || !onUpdatePonto) return;
     const nextState = !hojePonto.lido;
     onUpdatePonto(hojePonto.id, {
-      lido: nextState,
-      qFeitas: nextState ? (hojePonto.qFeitas || true) : hojePonto.qFeitas,
-      qTotal: nextState && !hojePonto.qTotal ? 40 : hojePonto.qTotal,
-      qAcertos: nextState && !hojePonto.qAcertos ? 30 : hojePonto.qAcertos
+      lido: nextState
     });
   };
 

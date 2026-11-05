@@ -41,6 +41,7 @@ import { CronogramaManagerModal } from './components/modals/CronogramaManagerMod
 import { ExamDateModal } from './components/modals/ExamDateModal';
 import { FocusDurationModal } from './components/modals/FocusDurationModal';
 import { SplitPontoModal } from './components/modals/SplitPontoModal';
+import { BulkEditModal } from './components/modals/BulkEditModal';
 
 interface CronogramaDashboardProps {
   userId?: string;
@@ -87,6 +88,11 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   // Split Ponto Modal States
   const [isSplitModalOpen, setIsSplitModalOpen] = useState(false);
   const [splittingPonto, setSplittingPonto] = useState<PontoEstudo | null>(null);
+
+  // Bulk edit modal states & Toast feedback
+  const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
+  const [bulkEditInitialSelection, setBulkEditInitialSelection] = useState<string[]>([]);
+  const [toastNotification, setToastNotification] = useState<string | null>(null);
 
   // Focus configuration states
   const [focusTargetPonto, setFocusTargetPonto] = useState<PontoEstudo | null>(null);
@@ -529,6 +535,29 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     }));
   }, []);
 
+  const handleBatchUpdatePontos = useCallback((ids: string[], updated: Partial<PontoEstudo>) => {
+    setState(prev => {
+      const idSet = new Set(ids);
+      const nextPontos = prev.pontos.map(p => {
+        if (idSet.has(p.id)) {
+          return {
+            ...p,
+            ...updated,
+            updatedAt: Date.now()
+          };
+        }
+        return p;
+      });
+      return { ...prev, pontos: nextPontos };
+    });
+
+    const label = updated.tipoEstudo 
+      ? (updated.tipoEstudo === 'lei_seca' ? 'Lei Seca' : updated.tipoEstudo === 'jurisprudencia' ? 'Jurisprudência' : 'Doutrina')
+      : 'atualizados';
+    setToastNotification(`${ids.length} ${ids.length === 1 ? 'tópico alterado' : 'tópicos alterados'} para ${label} com sucesso!`);
+    setTimeout(() => setToastNotification(null), 3500);
+  }, []);
+
   const handleMovePonto = useCallback((id: string, direction: 'up' | 'down') => {
     setState(prev => {
       const targetPonto = prev.pontos.find(p => p.id === id);
@@ -744,20 +773,9 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           p.data &&
           p.data > firstSelectedDate
         ) {
-          // Helper to add days to YYYY-MM-DD
-          const shiftDateStr = (dStr: string, days: number) => {
-            const [y, m, d] = dStr.split('-').map(Number);
-            const dateObj = new Date(y, m - 1, d);
-            dateObj.setDate(dateObj.getDate() + days);
-            const rY = dateObj.getFullYear();
-            const rM = String(dateObj.getMonth() + 1).padStart(2, '0');
-            const rD = String(dateObj.getDate()).padStart(2, '0');
-            return `${rY}-${rM}-${rD}`;
-          };
-
-          const newData = shiftDateStr(p.data, daysToShift);
+          const newData = addDays(p.data, daysToShift);
           const newDatas = p.datas && p.datas.length > 0 
-            ? p.datas.map(dStr => shiftDateStr(dStr, daysToShift))
+            ? p.datas.map(dStr => addDays(dStr, daysToShift))
             : undefined;
 
           return {
@@ -940,7 +958,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         activeCronogramaId: newCroId,
         ui: {
           ...prev.ui,
-          activeTab: 'cronograma'
+          activeTab: 'pontos'
         }
       };
     });
@@ -1509,6 +1527,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
                   onClearDates={handleClearDates}
                   onOpenReorganize={() => setIsReorganizeModalOpen(true)}
                   onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
+                  onOpenBulkEditModal={() => {
+                    setBulkEditInitialSelection([]);
+                    setIsBulkEditModalOpen(true);
+                  }}
                 />
 
                 {/* View 1: Semanal (Accordion cards matching screenshot) */}
@@ -1553,6 +1575,11 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
                       setIsPontoModalOpen(true);
                     }}
                     onUpdatePonto={handleUpdatePonto}
+                    onBatchUpdatePontos={handleBatchUpdatePontos}
+                    onOpenBulkEditModal={(ids) => {
+                      setBulkEditInitialSelection(ids || []);
+                      setIsBulkEditModalOpen(true);
+                    }}
                     cronogramas={state.cronogramas}
                     editais={state.editais}
                     activeCronogramaId={state.activeCronogramaId}
@@ -1830,6 +1857,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         onApplyReorganize={handleApplyReorganize}
         globalMateriaOrder={state.materiaOrder}
         onUpdateMateriaOrder={(newOrder) => setState(prev => ({ ...prev, materiaOrder: newOrder }))}
+        onBatchUpdatePontos={handleBatchUpdatePontos}
       />
 
       <SubjectManagerModal
@@ -1857,6 +1885,29 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         onImportFullBackup={(newState) => setState(newState)}
         onImportPointsToSchedule={handleImportPointsToSchedule}
       />
+
+      {/* Bulk Edit Modal for Types */}
+      <BulkEditModal
+        isOpen={isBulkEditModalOpen}
+        onClose={() => {
+          setIsBulkEditModalOpen(false);
+          setBulkEditInitialSelection([]);
+        }}
+        pontos={filteredPontos}
+        allPontos={activeSchedulePoints}
+        materias={materias}
+        materiasCores={state.materiasCores}
+        onApplyBatch={handleBatchUpdatePontos}
+        initialSelectedIds={bulkEditInitialSelection}
+      />
+
+      {/* Global Toast Notification */}
+      {toastNotification && (
+        <div className="fixed top-6 right-6 z-50 bg-zinc-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-zinc-700 flex items-center gap-2.5 animate-in fade-in slide-in-from-top-3 duration-200">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>{toastNotification}</span>
+        </div>
+      )}
     </div>
   );
 }

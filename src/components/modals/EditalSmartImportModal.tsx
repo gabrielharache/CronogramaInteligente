@@ -643,14 +643,12 @@ export const EditalSmartImportModal: React.FC<EditalSmartImportModalProps> = ({
                                       className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border cursor-pointer ${
                                         topic.tipoEstudo === 'lei_seca' ? 'bg-amber-50 text-amber-900 border-amber-200' :
                                         topic.tipoEstudo === 'jurisprudencia' ? 'bg-purple-50 text-purple-900 border-purple-200' :
-                                        topic.tipoEstudo === 'questoes' ? 'bg-blue-50 text-blue-900 border-blue-200' :
                                         'bg-zinc-100 text-zinc-700 border-zinc-200'
                                       }`}
                                     >
                                       <option value="doutrina">Doutrina / Teoria</option>
                                       <option value="lei_seca">Lei Seca</option>
                                       <option value="jurisprudencia">Jurisprudência</option>
-                                      <option value="questoes">Questões</option>
                                     </select>
 
                                     <button

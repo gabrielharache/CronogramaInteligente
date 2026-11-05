@@ -1,6 +1,16 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { PontoEstudo, TipoEstudo, Cronograma, Edital } from '../types';
-import { MESES_PT, hojeStr, shiftMonth, formatarDataBr, calcularPercentualAcerto, calcularDificuldadeAutomatica, getDificuldadeInfo } from '../utils/helpers';
+import { 
+  MESES_PT, 
+  hojeStr, 
+  shiftMonth, 
+  formatarDataBr, 
+  calcularPercentualAcerto, 
+  calcularDificuldadeAutomatica, 
+  getDificuldadeInfo,
+  getTipoEstudoConfig,
+  TIPO_ESTUDO_CONFIG
+} from '../utils/helpers';
 import { 
   ChevronLeft,
   ChevronRight,
@@ -16,7 +26,11 @@ import {
   Minimize2,
   CalendarDays,
   Layers,
-  Sparkles
+  Sparkles,
+  CheckSquare,
+  Square,
+  X,
+  Palette
 } from 'lucide-react';
 
 interface CalendarViewProps {
@@ -27,6 +41,8 @@ interface CalendarViewProps {
   onMovePontoDate: (pontoId: string, newDate: string) => void;
   onNovoPontoNaData: (data: string) => void;
   onUpdatePonto?: (id: string, updated: Partial<PontoEstudo>) => void;
+  onBatchUpdatePontos?: (ids: string[], updated: Partial<PontoEstudo>) => void;
+  onOpenBulkEditModal?: (selectedIds?: string[]) => void;
   cronogramas?: Cronograma[];
   editais?: Edital[];
   activeCronogramaId?: string;
@@ -41,6 +57,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onMovePontoDate,
   onNovoPontoNaData,
   onUpdatePonto,
+  onBatchUpdatePontos,
+  onOpenBulkEditModal,
   cronogramas = [],
   editais = [],
   activeCronogramaId = 'all',
@@ -93,16 +111,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, [cronogramas, editais, activeCronogramaId, hoje]);
 
   const initialMonth = useMemo(() => {
-    if (activeExamInfo.date && activeExamInfo.date.length >= 7) {
-      return activeExamInfo.date.slice(0, 7);
-    }
     return currentYearMonth;
-  }, [activeExamInfo.date, currentYearMonth]);
+  }, [currentYearMonth]);
 
   // View modes: 'single' (focused month by month) or 'stream' (continuous scroll)
   const [displayMode, setDisplayMode] = useState<'single' | 'stream'>('single');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth);
   const [isFullWidth, setIsFullWidth] = useState<boolean>(false);
+
+  // Card Type & Batch Selection States
+  const [isBatchMode, setIsBatchMode] = useState<boolean>(false);
+  const [selectedPointIds, setSelectedPointIds] = useState<Set<string>>(new Set());
+  const [openTypeMenuId, setOpenTypeMenuId] = useState<string | null>(null);
+
+  // Close open dropdown on outside click
+  useEffect(() => {
+    const handleGlobalClick = () => {
+      setOpenTypeMenuId(null);
+    };
+    window.addEventListener('click', handleGlobalClick);
+    return () => window.removeEventListener('click', handleGlobalClick);
+  }, []);
 
   // Sync calendar focused month when the active schedule's exam month changes
   useEffect(() => {
@@ -316,34 +345,122 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     { label: "Domingo", short: "DOM" }
   ];
 
-  const renderTipoBadge = (tipo?: TipoEstudo) => {
-    if (tipo === 'lei_seca') {
-      return (
-        <span 
-          className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0" 
-          title="Tipo: Lei Seca"
-        >
-          <Scale className="w-3 h-3" />
-        </span>
-      );
+  // Batch selection handlers
+  const toggleSelectPoint = (id: string) => {
+    setSelectedPointIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllPointsInMonth = (ym: string) => {
+    const idsInMonth = pontos.filter(p => p.data && p.data.startsWith(ym)).map(p => p.id);
+    setSelectedPointIds(prev => new Set([...prev, ...idsInMonth]));
+  };
+
+  const selectAllPoints = () => {
+    setSelectedPointIds(new Set(pontos.map(p => p.id)));
+  };
+
+  const handleBatchChangeType = (novoTipo: TipoEstudo) => {
+    if (selectedPointIds.size === 0) return;
+    const ids = Array.from(selectedPointIds);
+    if (onBatchUpdatePontos) {
+      onBatchUpdatePontos(ids, { tipoEstudo: novoTipo });
+    } else if (onUpdatePonto) {
+      ids.forEach(id => onUpdatePonto(id, { tipoEstudo: novoTipo }));
     }
-    if (tipo === 'jurisprudencia') {
-      return (
-        <span 
-          className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/80 shrink-0" 
-          title="Tipo: Jurisprudência"
-        >
-          <Landmark className="w-3 h-3" />
-        </span>
-      );
-    }
+    setSelectedPointIds(new Set());
+  };
+
+  const renderInteractiveTipoBadge = (p: PontoEstudo) => {
+    const tipo = p.tipoEstudo || 'doutrina';
+    const cfg = getTipoEstudoConfig(tipo);
+    const isOpen = openTypeMenuId === p.id;
+
+    const handleChangeTipo = (e: React.MouseEvent, novoTipo: TipoEstudo) => {
+      e.stopPropagation();
+      setOpenTypeMenuId(null);
+      if (onUpdatePonto) {
+        onUpdatePonto(p.id, { tipoEstudo: novoTipo });
+      }
+    };
+
     return (
-      <span 
-        className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200/80 shrink-0" 
-        title="Tipo: Doutrina / Geral"
-      >
-        <BookOpen className="w-3 h-3 text-zinc-600" />
-      </span>
+      <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpenTypeMenuId(isOpen ? null : p.id);
+          }}
+          className="inline-flex items-center gap-1 p-1 hover:bg-zinc-100 rounded-md transition-colors cursor-pointer group"
+          title={`Tipo: ${cfg.label}. Clique para alterar.`}
+        >
+          {tipo === 'lei_seca' && <Scale className="w-3.5 h-3.5 text-[#71717A]" />}
+          {tipo === 'jurisprudencia' && <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />}
+          {tipo === 'doutrina' && <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />}
+          <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-tight hidden sm:inline">
+            {cfg.shortLabel}
+          </span>
+          <ChevronDown className="w-2.5 h-2.5 text-zinc-400 group-hover:text-zinc-600 transition-colors" />
+        </button>
+
+        {isOpen && (
+          <div 
+            className="absolute right-0 top-full mt-1 w-44 bg-white border border-zinc-200 rounded-xl shadow-xl py-1.5 z-40 animate-in fade-in zoom-in-95 duration-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-zinc-400 border-b border-zinc-100 mb-1">
+              Alterar Tipo do Card
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => handleChangeTipo(e, 'doutrina')}
+              className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                tipo === 'doutrina' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />
+                <span>Doutrina</span>
+              </div>
+              {tipo === 'doutrina' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => handleChangeTipo(e, 'lei_seca')}
+              className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                tipo === 'lei_seca' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Scale className="w-3.5 h-3.5 text-[#71717A]" />
+                <span>Lei Seca</span>
+              </div>
+              {tipo === 'lei_seca' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => handleChangeTipo(e, 'jurisprudencia')}
+              className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                tipo === 'jurisprudencia' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />
+                <span>Jurisprudência</span>
+              </div>
+              {tipo === 'jurisprudencia' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+            </button>
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -539,6 +656,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         {pointsOnThisDay.map(p => {
                           const spineColor = materiasCores[p.materia] || '#8C1C2C';
                           const isDone = p.lido && p.qFeitas;
+                          const isSelected = selectedPointIds.has(p.id);
+                          const tipoCfg = getTipoEstudoConfig(p.tipoEstudo);
 
                           const getPontoPartString = () => {
                             if (!p.datas || p.datas.length <= 1) return '';
@@ -550,22 +669,48 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           };
                           const partStr = getPontoPartString();
 
+                          const cardBgClass = isDone ? 'bg-zinc-50/90' : 'bg-white hover:bg-zinc-50/90';
+                          const cardBorderClass = isDone ? 'border-zinc-200/80' : 'border-zinc-200 hover:border-zinc-300';
+                          const cardHoverClass = '';
+
                           return (
                             <div
                               key={p.id}
-                              draggable
+                              draggable={!isBatchMode}
                               onDragStart={(e) => handleDragStart(e, p.id)}
-                              onClick={() => onSelectPonto(p)}
-                              className={`p-2.5 rounded-lg border text-left cursor-grab active:cursor-grabbing transition-all shadow-2xs ${
-                                isDone
-                                  ? 'bg-zinc-50/90 border-zinc-200/80 opacity-70'
-                                  : 'bg-white hover:bg-zinc-50/90 border-zinc-200 hover:border-zinc-300'
-                              }`}
-                              title="Clique para detalhes ou arraste para reagendar para outro dia"
+                              onClick={() => {
+                                if (isBatchMode) {
+                                  toggleSelectPoint(p.id);
+                                } else {
+                                  onSelectPonto(p);
+                                }
+                              }}
+                              className={`p-2.5 rounded-lg border text-left transition-all shadow-2xs relative ${
+                                isBatchMode ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+                              } ${cardBgClass} ${cardBorderClass} ${cardHoverClass} ${
+                                isSelected ? 'ring-2 ring-zinc-900 border-zinc-900 shadow-md scale-[1.01]' : ''
+                              } ${isDone ? 'opacity-75' : ''}`}
+                              title={isBatchMode ? "Clique para selecionar" : "Clique para detalhes ou arraste para reagendar"}
                             >
                               {/* Subject & Type header */}
                               <div className="flex items-center justify-between gap-1.5 mb-1.5">
                                 <div className="flex items-center gap-1.5 min-w-0">
+                                  {isBatchMode && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleSelectPoint(p.id);
+                                      }}
+                                      className="p-0.5 rounded text-zinc-700 hover:text-black cursor-pointer shrink-0"
+                                    >
+                                      {isSelected ? (
+                                        <CheckSquare className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 text-white" />
+                                      ) : (
+                                        <Square className="w-3.5 h-3.5 text-zinc-400" />
+                                      )}
+                                    </button>
+                                  )}
                                   <span
                                     className="w-2.5 h-2.5 rounded-full shrink-0"
                                     style={{ backgroundColor: spineColor }}
@@ -577,7 +722,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     {p.materia}
                                   </span>
                                 </div>
-                                {renderTipoBadge(p.tipoEstudo)}
+                                {renderInteractiveTipoBadge(p)}
                               </div>
 
                               {/* Full Topic Title */}
@@ -798,7 +943,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
           <button
             onClick={() => setIsFullWidth(!isFullWidth)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors cursor-pointer"
             title={isFullWidth ? "Modo padrão" : "Expandir largura total"}
           >
             {isFullWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -806,6 +951,58 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
         </div>
       </div>
+
+
+      {/* Batch Mode Active Banner */}
+      {isBatchMode && (
+        <div className="p-3 bg-zinc-900 text-white rounded-xl shadow-md flex items-center justify-between gap-3 flex-wrap animate-in fade-in duration-150">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-xs font-bold">Modo Alteração em Lote Ativo</span>
+            <span className="text-xs text-zinc-400">
+              (Clique nos cards para marcar/desmarcar)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {displayMode === 'single' && (
+              <button
+                type="button"
+                onClick={() => selectAllPointsInMonth(selectedMonth)}
+                className="text-xs px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Selecionar mês atual
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={selectAllPoints}
+              className="text-xs px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg transition-colors cursor-pointer"
+            >
+              Selecionar todos ({pontos.length})
+            </button>
+            {selectedPointIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedPointIds(new Set())}
+                className="text-xs px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg transition-colors cursor-pointer"
+              >
+                Limpar seleção
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setIsBatchMode(false);
+                setSelectedPointIds(new Set());
+              }}
+              className="text-xs px-2.5 py-1 bg-white text-zinc-900 font-bold hover:bg-zinc-100 rounded-lg transition-colors cursor-pointer"
+            >
+              Concluir
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Render Single Month or Continuous Stream */}
       {displayMode === 'single' ? (
@@ -833,6 +1030,76 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             >
               <ChevronDown className="w-4 h-4" />
               <span>Carregar próximo mês ({formatMonthLabel(shiftMonth(visibleMonths[visibleMonths.length - 1] || currentYearMonth, 1))})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Batch Action Dock */}
+      {isBatchMode && selectedPointIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-zinc-900/95 backdrop-blur-md text-white px-4 py-3 rounded-2xl shadow-2xl border border-zinc-700/80 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-5 duration-200 flex-wrap max-w-[95vw] justify-center">
+          <div className="flex items-center gap-2 pr-3 border-r border-zinc-700">
+            <span className="w-6 h-6 rounded-full bg-amber-400 text-zinc-900 text-xs font-bold flex items-center justify-center">
+              {selectedPointIds.size}
+            </span>
+            <span className="text-xs font-semibold text-zinc-200">
+              {selectedPointIds.size === 1 ? '1 selecionado' : `${selectedPointIds.size} selecionados`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-zinc-400 hidden sm:inline">Definir como:</span>
+
+            <button
+              type="button"
+              onClick={() => handleBatchChangeType('doutrina')}
+              className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+              title="Converter selecionados para Doutrina"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />
+              <span>Doutrina</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleBatchChangeType('lei_seca')}
+              className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+              title="Converter selecionados para Lei Seca"
+            >
+              <Scale className="w-3.5 h-3.5 text-[#71717A]" />
+              <span>Lei Seca</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleBatchChangeType('jurisprudencia')}
+              className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+              title="Converter selecionados para Jurisprudência"
+            >
+              <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />
+              <span>Jurisprudência</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 pl-2 border-l border-zinc-700">
+            {onOpenBulkEditModal && (
+              <button
+                type="button"
+                onClick={() => onOpenBulkEditModal(Array.from(selectedPointIds))}
+                className="px-2.5 py-1 text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
+                title="Abrir assistente completo de alteração em lote"
+              >
+                Opções...
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSelectedPointIds(new Set())}
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+              title="Desmarcar todos"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>

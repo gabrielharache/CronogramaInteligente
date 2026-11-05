@@ -11,7 +11,8 @@ import {
   calcularEvolucaoQuestoes,
   gerarRevisoesCiclo,
   calcularStatusRevisao,
-  REVISOES_ESPACADAS_CONFIG
+  REVISOES_ESPACADAS_CONFIG,
+  getTipoEstudoConfig
 } from '../utils/helpers';
 import { 
   Edit3, 
@@ -82,6 +83,7 @@ export const StudyPointCard: React.FC<StudyPointCardProps> = ({
   const [isEditingQuestions, setIsEditingQuestions] = useState(false);
   const [isChangingDate, setIsChangingDate] = useState(false);
   const [copiedNote, setCopiedNote] = useState(false);
+  const [isTypeMenuOpen, setIsTypeMenuOpen] = useState(false);
 
   // Question evolution new batch form state
   const [isAddingNewBatch, setIsAddingNewBatch] = useState(false);
@@ -127,6 +129,7 @@ export const StudyPointCard: React.FC<StudyPointCardProps> = ({
 
   const evolucao = useMemo(() => calcularEvolucaoQuestoes(historicoQuestoes), [historicoQuestoes]);
   const revisoesEspacadas = useMemo(() => ponto.revisoesEspacadas || [], [ponto.revisoesEspacadas]);
+  const tipoCfg = useMemo(() => getTipoEstudoConfig(ponto.tipoEstudo), [ponto.tipoEstudo]);
 
   // Handlers for Question Batches
   const handleSaveNewBatch = (e: React.FormEvent) => {
@@ -278,7 +281,7 @@ export const StudyPointCard: React.FC<StudyPointCardProps> = ({
     if (!dateStr) return { weekday: '—', dayMonth: '—' };
     const parts = dateStr.split('-');
     if (parts.length < 3) return { weekday: '—', dayMonth: '—' };
-    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
     const dayOfWeek = d.getDay();
     const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     return {
@@ -344,8 +347,8 @@ export const StudyPointCard: React.FC<StudyPointCardProps> = ({
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
-      className={`group relative py-3.5 px-4 sm:px-5 hover:bg-zinc-50/70 transition-colors border-b border-zinc-100 last:border-b-0 ${
-        isConcluido ? 'bg-zinc-50/40' : ''
+      className={`group relative py-3.5 px-4 sm:px-5 transition-colors border-b border-zinc-200/60 last:border-b-0 ${
+        isConcluido ? 'bg-zinc-50/70' : 'bg-white hover:bg-zinc-50/50'
       }`}
     >
       <div className="flex items-start gap-2.5 sm:gap-3.5">
@@ -437,19 +440,89 @@ export const StudyPointCard: React.FC<StudyPointCardProps> = ({
               </span>
             )}
 
-            {/* Optional Type Badge if Lei Seca or Jurisprudência */}
-            {ponto.tipoEstudo === 'lei_seca' && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
-                <Scale className="w-2.5 h-2.5 text-amber-700" />
-                <span>Lei Seca</span>
-              </span>
-            )}
-            {ponto.tipoEstudo === 'jurisprudencia' && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
-                <Landmark className="w-2.5 h-2.5 text-emerald-700" />
-                <span>Jurisprudência</span>
-              </span>
-            )}
+            {/* Interactive Type Badge with colored icon only */}
+            <div className="relative inline-block">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsTypeMenuOpen(!isTypeMenuOpen);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded hover:bg-zinc-100 text-zinc-600 transition-colors cursor-pointer group"
+                title={`Tipo de estudo: ${tipoCfg.label}. Clique para alterar.`}
+              >
+                {(ponto.tipoEstudo || 'doutrina') === 'lei_seca' && <Scale className="w-3.5 h-3.5 text-[#71717A]" />}
+                {(ponto.tipoEstudo || 'doutrina') === 'jurisprudencia' && <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />}
+                {(ponto.tipoEstudo || 'doutrina') === 'doutrina' && <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />}
+                <span className="text-[10px] uppercase font-bold text-zinc-500">{tipoCfg.label}</span>
+                <span className="text-[8px] opacity-60">▾</span>
+              </button>
+
+              {isTypeMenuOpen && (
+                <div 
+                  className="absolute left-0 top-full mt-1 w-44 bg-white border border-zinc-200 rounded-xl shadow-xl py-1 z-40 animate-in fade-in zoom-in-95 duration-100 text-left"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-zinc-400 border-b border-zinc-100 mb-1">
+                    Alterar Tipo
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsTypeMenuOpen(false);
+                      onUpdate({ tipoEstudo: 'doutrina' });
+                    }}
+                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                      (ponto.tipoEstudo || 'doutrina') === 'doutrina' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <span>Doutrina</span>
+                    </div>
+                    {(ponto.tipoEstudo || 'doutrina') === 'doutrina' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsTypeMenuOpen(false);
+                      onUpdate({ tipoEstudo: 'lei_seca' });
+                    }}
+                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                      ponto.tipoEstudo === 'lei_seca' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5 text-[#71717A]" />
+                      <span>Lei Seca</span>
+                    </div>
+                    {ponto.tipoEstudo === 'lei_seca' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsTypeMenuOpen(false);
+                      onUpdate({ tipoEstudo: 'jurisprudencia' });
+                    }}
+                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                      ponto.tipoEstudo === 'jurisprudencia' ? 'bg-zinc-100 text-zinc-900 font-bold' : 'hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />
+                      <span>Jurisprudência</span>
+                    </div>
+                    {ponto.tipoEstudo === 'jurisprudencia' && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Automatic Difficulty Badge if questions were answered */}
             {difAuto && (

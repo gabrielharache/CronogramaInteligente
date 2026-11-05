@@ -438,24 +438,38 @@ export function calculateScheduleFixedWeekly(
     datesByPointId[item.ponto.id].push(item.data);
   });
 
-  const finalPoints = scheduledTopics.map(item => ({
+  const sessionPoints = scheduledTopics.map(item => ({
     ...item.ponto,
     data: item.data
   }));
 
-  const dates = finalPoints.map(p => p.data);
-  const weeksSummary = buildWeeksSummaryFromPoints(finalPoints);
+  const seenPointIds = new Set<string>();
+  const consolidatedPoints: PontoEstudo[] = [];
+  scheduledTopics.forEach(item => {
+    if (!seenPointIds.has(item.ponto.id)) {
+      seenPointIds.add(item.ponto.id);
+      const allDates = datesByPointId[item.ponto.id] || [item.data];
+      consolidatedPoints.push({
+        ...item.ponto,
+        data: allDates[0],
+        datas: allDates.length > 1 ? allDates : undefined
+      });
+    }
+  });
+
+  const dates = sessionPoints.map(p => p.data);
+  const weeksSummary = buildWeeksSummaryFromPoints(sessionPoints);
   const uniqueDatesCount = new Set(dates).size;
 
   return {
-    orderedPoints: finalPoints,
+    orderedPoints: sessionPoints,
     calculatedDates: dates,
     weeksSummary,
     totalDaysCount: uniqueDatesCount,
     startDate,
     endDate: dates[dates.length - 1] || startDate,
     diasComEstudo: uniqueDatesCount,
-    mediaTopicosPorDia: uniqueDatesCount > 0 ? Number((finalPoints.length / uniqueDatesCount).toFixed(1)) : 0,
+    mediaTopicosPorDia: uniqueDatesCount > 0 ? Number((sessionPoints.length / uniqueDatesCount).toFixed(1)) : 0,
     datesByPointId
   };
 }
@@ -627,6 +641,7 @@ export function calculateSchedulePushAtrasados(
   let currentDate = new Date(startYear, startMonth - 1, startDay, 12, 0, 0);
 
   const updatedPoints: PontoEstudo[] = [];
+  const sessionPoints: PontoEstudo[] = [];
   const calculatedDates: string[] = [];
   const datesByPointId: Record<string, string[]> = {};
 
@@ -657,6 +672,10 @@ export function calculateSchedulePushAtrasados(
       const assignedDate = formatDateISO(currentDate);
       assignedForPt.push(assignedDate);
       calculatedDates.push(assignedDate);
+      sessionPoints.push({
+        ...pt,
+        data: assignedDate
+      });
       currentDaySlotsFilled++;
     }
 
@@ -669,18 +688,18 @@ export function calculateSchedulePushAtrasados(
     });
   }
 
-  const weeksSummary = buildWeeksSummaryFromPoints(updatedPoints);
+  const weeksSummary = buildWeeksSummaryFromPoints(sessionPoints);
   const uniqueDatesCount = new Set(calculatedDates).size;
 
   return {
-    orderedPoints: updatedPoints,
+    orderedPoints: sessionPoints,
     calculatedDates,
     weeksSummary,
     totalDaysCount: uniqueDatesCount,
     startDate,
     endDate: calculatedDates[calculatedDates.length - 1] || startDate,
     diasComEstudo: uniqueDatesCount,
-    mediaTopicosPorDia: uniqueDatesCount > 0 ? Number((updatedPoints.length / uniqueDatesCount).toFixed(1)) : 0,
+    mediaTopicosPorDia: uniqueDatesCount > 0 ? Number((sessionPoints.length / uniqueDatesCount).toFixed(1)) : 0,
     datesByPointId
   };
 }

@@ -1,4 +1,4 @@
-import { PontoEstudo, Dificuldade, BateriaQuestoes, RevisaoAgendada, TipoRevisaoEspacada } from '../types';
+import { PontoEstudo, Dificuldade, BateriaQuestoes, RevisaoAgendada, TipoRevisaoEspacada, TipoEstudo } from '../types';
 
 export const MESES_PT = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -94,14 +94,18 @@ export function mesAnoLabel(dataStr?: string, comDe: boolean = false): string {
 }
 
 export function getWeekStart(dataStr: string): string {
+  if (!dataStr || !dataStr.includes('-')) return 'sem-data';
   const d = new Date(dataStr + 'T12:00:00');
+  if (isNaN(d.getTime())) return 'sem-data';
   const dayOfWeek = (d.getDay() + 6) % 7; // Monday = 0
   d.setDate(d.getDate() - dayOfWeek);
   return d.toISOString().slice(0, 10);
 }
 
 export function addDays(dataStr: string, n: number): string {
+  if (!dataStr || !dataStr.includes('-')) return hojeStr();
   const d = new Date(dataStr + 'T12:00:00');
+  if (isNaN(d.getTime())) return hojeStr();
   d.setDate(d.getDate() + n);
   return d.toISOString().slice(0, 10);
 }
@@ -120,16 +124,13 @@ export function formatarSemanaLabel(weekStartStr: string): string {
 }
 
 export function shiftMonth(mesAno: string, delta: number): string {
+  if (!mesAno || !mesAno.includes('-')) return hojeStr().slice(0, 7);
   let [y, m] = mesAno.split("-").map(Number);
-  m += delta;
-  if (m < 1) {
-    m = 12;
-    y--;
-  } else if (m > 12) {
-    m = 1;
-    y++;
-  }
-  return `${y}-${String(m).padStart(2, '0')}`;
+  if (isNaN(y) || isNaN(m)) return hojeStr().slice(0, 7);
+  const date = new Date(y, m - 1 + delta, 1);
+  const rY = date.getFullYear();
+  const rM = String(date.getMonth() + 1).padStart(2, '0');
+  return `${rY}-${rM}`;
 }
 
 export function calcularPercentualAcerto(ponto: { qTotal?: number | ""; qAcertos?: number | "" }): number | null {
@@ -604,7 +605,10 @@ export function distributePlannedDates(
   const dates: string[] = [];
   if (totalItems <= 0) return dates;
 
-  let current = new Date(options.startDate + 'T12:00:00');
+  const validStart = options.startDate && options.startDate.includes('-') ? options.startDate : hojeStr();
+  let current = new Date(validStart + 'T12:00:00');
+  if (isNaN(current.getTime())) current = new Date(hojeStr() + 'T12:00:00');
+  const perDay = Math.max(1, options.topicsPerDay || 1);
   let itemsOnCurrentDay = 0;
 
   for (let i = 0; i < totalItems; i++) {
@@ -629,7 +633,7 @@ export function distributePlannedDates(
     dates.push(current.toISOString().slice(0, 10));
     itemsOnCurrentDay++;
 
-    if (itemsOnCurrentDay >= options.topicsPerDay) {
+    if (itemsOnCurrentDay >= perDay) {
       current.setDate(current.getDate() + 1);
       itemsOnCurrentDay = 0;
     }
@@ -653,7 +657,7 @@ export interface SmartTopicItem {
   id: string;
   titulo: string;
   materia: string;
-  tipoEstudo: 'doutrina' | 'lei_seca' | 'jurisprudencia' | 'questoes';
+  tipoEstudo: TipoEstudo;
   artigosLei?: string;
   jurisprudenciaRef?: string;
   notas?: string;
@@ -755,12 +759,8 @@ function extractJurisprudenceReferences(text: string): string {
 }
 
 // Classify study type
-function classifyStudyType(text: string, artigos: string, juris: string): 'doutrina' | 'lei_seca' | 'jurisprudencia' | 'questoes' {
+function classifyStudyType(text: string, artigos: string, juris: string): TipoEstudo {
   const lower = text.toLowerCase();
-  
-  if (lower.includes('(questões)') || lower.includes('[questões]') || lower.includes('resolução de questões') || lower.includes('bateria de questões') || lower.includes('simulado')) {
-    return 'questoes';
-  }
   
   if (juris.length > 0 || lower.includes('(jurisprudência)') || lower.includes('[jurisprudência]') || lower.includes('súmula') || lower.includes('informativo')) {
     return 'jurisprudencia';
@@ -1136,7 +1136,7 @@ export interface InterleavedScheduleOptions {
 export function buildStructuredStudyPlan(
   subjects: SmartSubjectGroup[],
   options: InterleavedScheduleOptions
-): { pontoData: Array<{ materia: string; titulo: string; tipoEstudo: 'doutrina' | 'lei_seca' | 'jurisprudencia' | 'questoes'; artigosLei?: string; jurisprudenciaRef?: string; notas?: string; data: string }> } {
+): { pontoData: Array<{ materia: string; titulo: string; tipoEstudo: TipoEstudo; artigosLei?: string; jurisprudenciaRef?: string; notas?: string; data: string }> } {
   const activeSubjects = subjects
     .filter(s => s.selected)
     .map(s => ({
@@ -1201,3 +1201,82 @@ export function parseEditalMarkdown(text: string, defaultFileName?: string): Par
     topicosCount: hierarchy.totalTopicos
   };
 }
+
+export interface TipoEstudoConfig {
+  tipo: TipoEstudo;
+  label: string;
+  shortLabel: string;
+  colorDescription: string;
+  cardBg: string;
+  cardBgDone: string;
+  cardBorder: string;
+  cardBorderDone: string;
+  cardHover: string;
+  badgeBg: string;
+  badgeText: string;
+  badgeBorder: string;
+  accentColor: string;
+  rawBg: string;
+  rawBorder: string;
+}
+
+export const TIPO_ESTUDO_CONFIG: Record<TipoEstudo, TipoEstudoConfig> = {
+  doutrina: {
+    tipo: 'doutrina',
+    label: 'Doutrina',
+    shortLabel: 'Doutrina',
+    colorDescription: '',
+    cardBg: 'bg-white',
+    cardBgDone: 'bg-zinc-50/70',
+    cardBorder: 'border-zinc-200',
+    cardBorderDone: 'border-zinc-200/50',
+    cardHover: 'hover:bg-zinc-50/60',
+    badgeBg: 'bg-transparent',
+    badgeText: 'text-zinc-600',
+    badgeBorder: 'border-transparent',
+    accentColor: '#EA580C',
+    rawBg: '#FFFFFF',
+    rawBorder: '#E4E4E7'
+  },
+  jurisprudencia: {
+    tipo: 'jurisprudencia',
+    label: 'Jurisprudência',
+    shortLabel: 'Juris',
+    colorDescription: '',
+    cardBg: 'bg-white',
+    cardBgDone: 'bg-zinc-50/70',
+    cardBorder: 'border-zinc-200',
+    cardBorderDone: 'border-zinc-200/50',
+    cardHover: 'hover:bg-zinc-50/60',
+    badgeBg: 'bg-transparent',
+    badgeText: 'text-zinc-600',
+    badgeBorder: 'border-transparent',
+    accentColor: '#8C1C2C',
+    rawBg: '#FFFFFF',
+    rawBorder: '#E4E4E7'
+  },
+  lei_seca: {
+    tipo: 'lei_seca',
+    label: 'Lei Seca',
+    shortLabel: 'Lei Seca',
+    colorDescription: '',
+    cardBg: 'bg-white',
+    cardBgDone: 'bg-zinc-50/70',
+    cardBorder: 'border-zinc-200',
+    cardBorderDone: 'border-zinc-200/50',
+    cardHover: 'hover:bg-zinc-50/60',
+    badgeBg: 'bg-transparent',
+    badgeText: 'text-zinc-600',
+    badgeBorder: 'border-transparent',
+    accentColor: '#71717A',
+    rawBg: '#FFFFFF',
+    rawBorder: '#E4E4E7'
+  }
+};
+
+export function getTipoEstudoConfig(tipo?: TipoEstudo): TipoEstudoConfig {
+  if (tipo === 'lei_seca') return TIPO_ESTUDO_CONFIG.lei_seca;
+  if (tipo === 'jurisprudencia') return TIPO_ESTUDO_CONFIG.jurisprudencia;
+  return TIPO_ESTUDO_CONFIG.doutrina;
+}
+

@@ -48,6 +48,7 @@ interface FilterBarProps {
   onClearDates?: (scope: 'cronograma' | 'filtrados') => void;
   onOpenReorganize?: () => void;
   onOpenSubjectManager?: () => void;
+  onOpenBulkEditModal?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -76,7 +77,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   totalGeral,
   onClearDates,
   onOpenReorganize,
-  onOpenSubjectManager
+  onOpenSubjectManager,
+  onOpenBulkEditModal
 }) => {
   const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
 
@@ -212,6 +214,24 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                       </button>
                     )}
 
+                    {onOpenBulkEditModal && (
+                      <button
+                        onClick={() => {
+                          setIsSettingsOpen(false);
+                          onOpenBulkEditModal();
+                        }}
+                        className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
+                      >
+                        <div className="p-1 bg-[#FFF7ED] rounded text-[#C2410C] mt-0.5">
+                          <Layers className="w-3.5 h-3.5" />
+                        </div>
+                        <div>
+                          <p className="font-semibold text-zinc-900">Alterar tipos em lote</p>
+                          <p className="text-[10px] text-zinc-500">Muda tópicos para Doutrina, Lei Seca ou Jurisprudência</p>
+                        </div>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => {
                         setIsSettingsOpen(false);
@@ -335,16 +355,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
         <button
           onClick={() => onTipoEstudoFilterChange('doutrina')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
             tipoEstudoFilter === 'doutrina'
-              ? 'bg-zinc-900 text-white border-zinc-900 font-semibold'
-              : 'bg-white text-zinc-700 hover:text-zinc-900 border-zinc-200'
+              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
+              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
           }`}
         >
-          <BookOpen className="w-3 h-3 text-zinc-500" />
+          <BookOpen className={`w-3 h-3 ${tipoEstudoFilter === 'doutrina' ? 'text-amber-400' : 'text-[#EA580C]'}`} />
           <span>Doutrina</span>
           <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'doutrina' ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-500'
+            tipoEstudoFilter === 'doutrina' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
           }`}>
             {tipoEstudoCounts.doutrina}
           </span>
@@ -352,16 +372,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
         <button
           onClick={() => onTipoEstudoFilterChange('lei_seca')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
             tipoEstudoFilter === 'lei_seca'
-              ? 'bg-amber-600 text-white border-amber-600 font-semibold'
-              : 'bg-white text-zinc-700 hover:text-zinc-900 border-zinc-200'
+              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
+              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
           }`}
         >
-          <Scale className="w-3 h-3 text-amber-600" />
+          <Scale className={`w-3 h-3 ${tipoEstudoFilter === 'lei_seca' ? 'text-zinc-300' : 'text-[#71717A]'}`} />
           <span>Lei Seca</span>
           <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'lei_seca' ? 'bg-white/20 text-white' : 'bg-amber-50 text-amber-800'
+            tipoEstudoFilter === 'lei_seca' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
           }`}>
             {tipoEstudoCounts.lei_seca}
           </span>
@@ -369,16 +389,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
         <button
           onClick={() => onTipoEstudoFilterChange('jurisprudencia')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
             tipoEstudoFilter === 'jurisprudencia'
-              ? 'bg-emerald-700 text-white border-emerald-700 font-semibold'
-              : 'bg-white text-zinc-700 hover:text-zinc-900 border-zinc-200'
+              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
+              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
           }`}
         >
-          <Landmark className="w-3 h-3 text-emerald-600" />
+          <Landmark className={`w-3 h-3 ${tipoEstudoFilter === 'jurisprudencia' ? 'text-rose-300' : 'text-[#8C1C2C]'}`} />
           <span>Jurisprudência</span>
           <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'jurisprudencia' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-800'
+            tipoEstudoFilter === 'jurisprudencia' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
           }`}>
             {tipoEstudoCounts.jurisprudencia}
           </span>
