@@ -1584,6 +1584,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
                     editais={state.editais}
                     activeCronogramaId={state.activeCronogramaId}
                     onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
+                    onStartFocus={handleStartFocus}
                   />
                 )}
 

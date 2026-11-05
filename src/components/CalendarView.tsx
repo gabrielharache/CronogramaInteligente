@@ -26,12 +26,15 @@ import {
   Minimize2,
   CalendarDays,
   Layers,
+  LayoutGrid,
+  ArrowRight,
   Sparkles,
   CheckSquare,
   Square,
   X,
   Palette
 } from 'lucide-react';
+import { DayDetailModal } from './modals/DayDetailModal';
 
 interface CalendarViewProps {
   pontos: PontoEstudo[];
@@ -47,6 +50,7 @@ interface CalendarViewProps {
   editais?: Edital[];
   activeCronogramaId?: string;
   onOpenExamDateModal?: () => void;
+  onStartFocus?: (ponto: PontoEstudo) => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -62,7 +66,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   cronogramas = [],
   editais = [],
   activeCronogramaId = 'all',
-  onOpenExamDateModal
+  onOpenExamDateModal,
+  onStartFocus
 }) => {
   const hoje = hojeStr();
   const currentYearMonth = hoje.slice(0, 7);
@@ -118,6 +123,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [displayMode, setDisplayMode] = useState<'single' | 'stream'>('single');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth);
   const [isFullWidth, setIsFullWidth] = useState<boolean>(false);
+
+  // Calendar Density: 'grouped' (grouped by category: Lei Seca, Jurisprudência, Doutrina) vs 'detailed' (expanded cards)
+  const [calendarDensity, setCalendarDensity] = useState<'grouped' | 'detailed'>('grouped');
+
+  // Day Focus Modal State
+  const [selectedDayForModal, setSelectedDayForModal] = useState<string | null>(null);
+  const [initialCategoryForModal, setInitialCategoryForModal] = useState<TipoEstudo | 'todos'>('todos');
+
+  const handleOpenDayModal = (dateStr: string, category: TipoEstudo | 'todos' = 'todos') => {
+    setSelectedDayForModal(dateStr);
+    setInitialCategoryForModal(category);
+  };
 
   // Card Type & Batch Selection States
   const [isBatchMode, setIsBatchMode] = useState<boolean>(false);
@@ -584,15 +601,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   >
                     {/* Day Cell Header */}
                     <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-zinc-100">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`font-mono text-xs font-bold rounded-md px-2.5 py-0.5 flex items-center justify-center transition-colors ${
+                      <div 
+                        className="flex items-center gap-1.5 cursor-pointer group/daynum"
+                        onClick={() => handleOpenDayModal(dateStr, 'todos')}
+                        title={`Clique para abrir a visão completa de ${formatarDataBr(dateStr)} (${pointsOnThisDay.length} tópicos)`}
+                      >
+                        <span className={`font-mono text-xs font-bold rounded-md px-2.5 py-0.5 flex items-center justify-center transition-all ${
                           isToday
-                            ? 'bg-zinc-900 text-white shadow-2xs'
+                            ? 'bg-zinc-900 text-white shadow-2xs group-hover/daynum:bg-zinc-800'
                             : hasActiveExam
-                            ? 'bg-rose-600 text-white font-extrabold shadow-3xs'
+                            ? 'bg-rose-600 text-white font-extrabold shadow-3xs group-hover/daynum:bg-rose-700'
                             : allDone
-                            ? 'bg-emerald-100 text-emerald-900 font-bold'
-                            : 'text-zinc-800 bg-zinc-100'
+                            ? 'bg-emerald-100 text-emerald-900 font-bold group-hover/daynum:bg-emerald-200'
+                            : 'text-zinc-800 bg-zinc-100 group-hover/daynum:bg-zinc-200 group-hover/daynum:text-zinc-950'
                         }`}>
                           {dayNum}
                         </span>
@@ -608,16 +629,260 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         )}
                       </div>
 
-                      <button
-                        onClick={() => onNovoPontoNaData(dateStr)}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-all cursor-pointer"
-                        title={`Adicionar tópico em ${formatarDataBr(dateStr)}`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-0.5">
+                        {pointsOnThisDay.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenDayModal(dateStr, 'todos');
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-all cursor-pointer"
+                            title={`Abrir todos os tópicos de ${formatarDataBr(dateStr)}`}
+                          >
+                            <Maximize2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onNovoPontoNaData(dateStr)}
+                          className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-all cursor-pointer"
+                          title={`Adicionar tópico em ${formatarDataBr(dateStr)}`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                      {/* Study Points & Exams inside this Day */}
+                    {/* Study Points & Exams inside this Day */}
+                    {calendarDensity === 'grouped' ? (
+                      /* Grouped Mode: Clean, uncluttered capsules for Lei Seca, Jurisprudência, Doutrina */
+                      <div className="space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1.5">
+                          {/* Render Exams */}
+                          {examsOnThisDay.map((ev) => (
+                            <div
+                              key={`${ev.type}-${ev.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onOpenExamDateModal) {
+                                  onOpenExamDateModal();
+                                }
+                              }}
+                              className={`p-2 rounded-lg border-2 text-left cursor-pointer transition-all shadow-3xs hover:scale-[1.02] flex items-center gap-1.5 ${
+                                ev.isActive
+                                  ? 'bg-rose-50 border-rose-300 hover:border-rose-400 text-rose-950 font-bold'
+                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 text-zinc-500 font-medium'
+                              }`}
+                              title="Data Oficial da Prova do Concurso. Clique para alterar."
+                            >
+                              <span className="text-xs shrink-0">🏆</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-[8px] uppercase font-mono tracking-wider opacity-75">
+                                  {ev.isActive ? 'PROVA ATIVA' : 'OUTRA PROVA'}
+                                </div>
+                                <div className="text-[10px] leading-tight font-extrabold truncate text-rose-900">
+                                  {ev.title}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+
+                          {pointsOnThisDay.length === 0 ? (
+                            <div 
+                              onClick={() => onNovoPontoNaData(dateStr)}
+                              className="h-20 border border-dashed border-zinc-200/80 rounded-lg flex flex-col items-center justify-center text-zinc-300 hover:text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50/50 transition-all cursor-pointer text-center p-2 group/empty"
+                              title="Clique para agendar novo tópico"
+                            >
+                              <Plus className="w-4 h-4 opacity-40 group-hover/empty:opacity-100 transition-opacity mb-1" />
+                              <span className="text-[10px] font-medium opacity-60 group-hover/empty:opacity-100">Disponível</span>
+                            </div>
+                          ) : (
+                            (() => {
+                              const leiSecaList = pointsOnThisDay.filter(p => p.tipoEstudo === 'lei_seca');
+                              const jurisList = pointsOnThisDay.filter(p => p.tipoEstudo === 'jurisprudencia');
+                              const doutrinaList = pointsOnThisDay.filter(p => p.tipoEstudo === 'doutrina' || !p.tipoEstudo);
+
+                              return (
+                                <>
+                                  {/* 1. Lei Seca Capsule */}
+                                  {leiSecaList.length > 0 && (
+                                    <div
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenDayModal(dateStr, 'lei_seca');
+                                      }}
+                                      className="p-2 rounded-lg border border-amber-200/90 bg-amber-50/60 hover:bg-amber-100/90 hover:border-amber-300 transition-all cursor-pointer shadow-3xs group/c text-left"
+                                      title="Clique para abrir os cards de Lei Seca deste dia"
+                                    >
+                                      <div className="flex items-center justify-between gap-1 mb-1">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <Scale className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                          <span className="text-[11px] font-bold text-amber-950 uppercase tracking-tight truncate">
+                                            Lei Seca
+                                          </span>
+                                        </div>
+                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-amber-200/80 text-amber-900 shrink-0 border border-amber-300/60">
+                                          {leiSecaList.length}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center justify-between text-[10px] text-amber-900/80 mb-1">
+                                        <span>
+                                          {leiSecaList.filter(p => p.lido).length}/{leiSecaList.length} lidos
+                                        </span>
+                                        {leiSecaList.every(p => p.lido && p.qFeitas) && (
+                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
+                                            <Check className="w-3 h-3" /> Feito
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
+                                        {Array.from(new Set(leiSecaList.map(p => p.materia))).slice(0, 2).map(mat => (
+                                          <span
+                                            key={mat}
+                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-amber-200/60 truncate max-w-[95px]"
+                                          >
+                                            {mat}
+                                          </span>
+                                        ))}
+                                        {new Set(leiSecaList.map(p => p.materia)).size > 2 && (
+                                          <span className="text-[8px] text-amber-700 font-bold">
+                                            +{new Set(leiSecaList.map(p => p.materia)).size - 2}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* 2. Jurisprudência Capsule */}
+                                  {jurisList.length > 0 && (
+                                    <div
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenDayModal(dateStr, 'jurisprudencia');
+                                      }}
+                                      className="p-2 rounded-lg border border-rose-200/90 bg-rose-50/60 hover:bg-rose-100/90 hover:border-rose-300 transition-all cursor-pointer shadow-3xs group/c text-left"
+                                      title="Clique para abrir os cards de Jurisprudência deste dia"
+                                    >
+                                      <div className="flex items-center justify-between gap-1 mb-1">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <Landmark className="w-3.5 h-3.5 text-[#8C1C2C] shrink-0" />
+                                          <span className="text-[11px] font-bold text-rose-950 uppercase tracking-tight truncate">
+                                            Jurisprudência
+                                          </span>
+                                        </div>
+                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-rose-200/80 text-rose-900 shrink-0 border border-rose-300/60">
+                                          {jurisList.length}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center justify-between text-[10px] text-rose-900/80 mb-1">
+                                        <span>
+                                          {jurisList.filter(p => p.lido).length}/{jurisList.length} lidos
+                                        </span>
+                                        {jurisList.every(p => p.lido && p.qFeitas) && (
+                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
+                                            <Check className="w-3 h-3" /> Feito
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
+                                        {Array.from(new Set(jurisList.map(p => p.materia))).slice(0, 2).map(mat => (
+                                          <span
+                                            key={mat}
+                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-rose-200/60 truncate max-w-[95px]"
+                                          >
+                                            {mat}
+                                          </span>
+                                        ))}
+                                        {new Set(jurisList.map(p => p.materia)).size > 2 && (
+                                          <span className="text-[8px] text-rose-700 font-bold">
+                                            +{new Set(jurisList.map(p => p.materia)).size - 2}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* 3. Doutrina Capsule */}
+                                  {doutrinaList.length > 0 && (
+                                    <div
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenDayModal(dateStr, 'doutrina');
+                                      }}
+                                      className="p-2 rounded-lg border border-orange-200/90 bg-orange-50/60 hover:bg-orange-100/90 hover:border-orange-300 transition-all cursor-pointer shadow-3xs group/c text-left"
+                                      title="Clique para abrir os cards de Doutrina deste dia"
+                                    >
+                                      <div className="flex items-center justify-between gap-1 mb-1">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <BookOpen className="w-3.5 h-3.5 text-orange-700 shrink-0" />
+                                          <span className="text-[11px] font-bold text-orange-950 uppercase tracking-tight truncate">
+                                            Doutrina
+                                          </span>
+                                        </div>
+                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-orange-200/80 text-orange-900 shrink-0 border border-orange-300/60">
+                                          {doutrinaList.length}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center justify-between text-[10px] text-orange-900/80 mb-1">
+                                        <span>
+                                          {doutrinaList.filter(p => p.lido).length}/{doutrinaList.length} lidos
+                                        </span>
+                                        {doutrinaList.every(p => p.lido && p.qFeitas) && (
+                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
+                                            <Check className="w-3 h-3" /> Feito
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
+                                        {Array.from(new Set(doutrinaList.map(p => p.materia))).slice(0, 2).map(mat => (
+                                          <span
+                                            key={mat}
+                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-orange-200/60 truncate max-w-[95px]"
+                                          >
+                                            {mat}
+                                          </span>
+                                        ))}
+                                        {new Set(doutrinaList.map(p => p.materia)).size > 2 && (
+                                          <span className="text-[8px] text-orange-700 font-bold">
+                                            +{new Set(doutrinaList.map(p => p.materia)).size - 2}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()
+                          )}
+                        </div>
+
+                        {/* Open Day Button on bottom of cell */}
+                        {pointsOnThisDay.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenDayModal(dateStr, 'todos');
+                            }}
+                            className="w-full mt-2 py-1.5 px-2 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg text-[10px] font-bold flex items-center justify-between transition-all cursor-pointer shadow-3xs group/btn"
+                            title="Clique para abrir todos os cards deste dia com detalhes completos"
+                          >
+                            <span>Abrir dia</span>
+                            <span className="flex items-center gap-1 text-zinc-300 group-hover/btn:text-white transition-colors">
+                              <span>{pointsOnThisDay.length} {pointsOnThisDay.length === 1 ? 'tópico' : 'tópicos'}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      /* Detailed Mode: Classic expanded cards view */
                       <div className="space-y-2 flex-1">
                         {/* Render Exams */}
                         {examsOnThisDay.map((ev) => (
@@ -657,7 +922,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           const spineColor = materiasCores[p.materia] || '#8C1C2C';
                           const isDone = p.lido && p.qFeitas;
                           const isSelected = selectedPointIds.has(p.id);
-                          const tipoCfg = getTipoEstudoConfig(p.tipoEstudo);
 
                           const getPontoPartString = () => {
                             if (!p.datas || p.datas.length <= 1) return '';
@@ -737,68 +1001,69 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 )}
                               </div>
 
-                            {/* Quick Status toggles with icon-first compact styling */}
-                            <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-100 text-[10px]">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (onUpdatePonto) {
-                                      onUpdatePonto(p.id, { lido: !p.lido });
-                                    }
-                                  }}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
-                                    p.lido
-                                      ? 'bg-emerald-100 text-emerald-800 font-semibold'
-                                      : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
-                                  }`}
-                                  title="Marcar leitura como feita/pendente"
-                                >
-                                  <span>{p.lido ? '✓' : '○'}</span>
-                                  <span>Leitura</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (onUpdatePonto) {
-                                      onUpdatePonto(p.id, { qFeitas: !p.qFeitas });
-                                    }
-                                  }}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
-                                    p.qFeitas
-                                      ? 'bg-blue-100 text-blue-800 font-semibold'
-                                      : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
-                                  }`}
-                                  title="Marcar questões como feitas/pendentes"
-                                >
-                                  <span>{p.qFeitas ? '✓' : '○'}</span>
-                                  <span>Questões</span>
-                                </button>
-                              </div>
-
-                              {(() => {
-                                const pct = calcularPercentualAcerto(p);
-                                const difAuto = calcularDificuldadeAutomatica(p);
-                                if (pct === null || !difAuto) return null;
-                                const info = getDificuldadeInfo(difAuto);
-                                return (
-                                  <span 
-                                    className={`inline-flex items-center gap-1 font-mono font-bold text-[10px] px-1.5 py-0.5 rounded border ${info.badgeClass}`}
-                                    title={`Classificação: ${info.label} (${pct}%) — ${info.desc}`}
+                              {/* Quick Status toggles with icon-first compact styling */}
+                              <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-100 text-[10px]">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (onUpdatePonto) {
+                                        onUpdatePonto(p.id, { lido: !p.lido });
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
+                                      p.lido
+                                        ? 'bg-emerald-100 text-emerald-800 font-semibold'
+                                        : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                                    }`}
+                                    title="Marcar leitura como feita/pendente"
                                   >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${info.dotColor}`} />
-                                    <span>{pct}%</span>
-                                  </span>
-                                );
-                              })()}
+                                    <span>{p.lido ? '✓' : '○'}</span>
+                                    <span>Leitura</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (onUpdatePonto) {
+                                        onUpdatePonto(p.id, { qFeitas: !p.qFeitas });
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
+                                      p.qFeitas
+                                        ? 'bg-blue-100 text-blue-800 font-semibold'
+                                        : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                                    }`}
+                                    title="Marcar questões como feitas/pendentes"
+                                  >
+                                    <span>{p.qFeitas ? '✓' : '○'}</span>
+                                    <span>Questões</span>
+                                  </button>
+                                </div>
+
+                                {(() => {
+                                  const pct = calcularPercentualAcerto(p);
+                                  const difAuto = calcularDificuldadeAutomatica(p);
+                                  if (pct === null || !difAuto) return null;
+                                  const info = getDificuldadeInfo(difAuto);
+                                  return (
+                                    <span 
+                                      className={`inline-flex items-center gap-1 font-mono font-bold text-[10px] px-1.5 py-0.5 rounded border ${info.badgeClass}`}
+                                      title={`Classificação: ${info.label} (${pct}%) — ${info.desc}`}
+                                    >
+                                      <span className={`w-1.5 h-1.5 rounded-full ${info.dotColor}`} />
+                                      <span>{pct}%</span>
+                                    </span>
+                                  );
+                                })()}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Daily footer status */}
                     {pointsOnThisDay.length > 0 ? (
@@ -845,28 +1110,62 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </span>
             </div>
             
-            {/* Display Mode Tabs: Mês Focado vs Fluxo Contínuo */}
-            <div className="flex items-center gap-1.5 mt-1">
-              <button
-                onClick={() => setDisplayMode('single')}
-                className={`text-xs px-2.5 py-0.5 rounded-md font-medium transition-colors ${
-                  displayMode === 'single'
-                    ? 'bg-zinc-100 text-zinc-900 font-bold border border-zinc-300'
-                    : 'text-zinc-500 hover:text-zinc-800'
-                }`}
-              >
-                Mês a Mês
-              </button>
-              <button
-                onClick={() => setDisplayMode('stream')}
-                className={`text-xs px-2.5 py-0.5 rounded-md font-medium transition-colors ${
-                  displayMode === 'stream'
-                    ? 'bg-zinc-100 text-zinc-900 font-bold border border-zinc-300'
-                    : 'text-zinc-500 hover:text-zinc-800'
-                }`}
-              >
-                Fluxo Contínuo
-              </button>
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              {/* Display Mode Tabs: Mês Focado vs Fluxo Contínuo */}
+              <div className="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('single')}
+                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    displayMode === 'single'
+                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                >
+                  Mês a Mês
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('stream')}
+                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    displayMode === 'stream'
+                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                >
+                  Fluxo Contínuo
+                </button>
+              </div>
+
+              {/* Density Mode: Agrupado por Tipo vs Expandido */}
+              <div className="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => setCalendarDensity('grouped')}
+                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
+                    calendarDensity === 'grouped'
+                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                  title="Agrupar cards por tipo (Lei Seca, Jurisprudência e Doutrina) para manter o calendário limpo"
+                >
+                  <Layers className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Agrupado por Tipo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCalendarDensity('detailed')}
+                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
+                    calendarDensity === 'detailed'
+                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                  title="Exibir todos os cards detalhados diretamente nas células do calendário"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>Expandido</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1103,6 +1402,26 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Day Detail Modal for Focused Single Day View */}
+      {selectedDayForModal && (
+        <DayDetailModal
+          isOpen={Boolean(selectedDayForModal)}
+          onClose={() => setSelectedDayForModal(null)}
+          dateStr={selectedDayForModal}
+          onDateChange={(newDate) => setSelectedDayForModal(newDate)}
+          pontos={pontos}
+          materiasCores={materiasCores}
+          onSelectPonto={onSelectPonto}
+          onUpdatePonto={onUpdatePonto}
+          onBatchUpdatePontos={onBatchUpdatePontos}
+          onNovoPontoNaData={onNovoPontoNaData}
+          onStartFocus={onStartFocus}
+          initialCategoryFilter={initialCategoryForModal}
+          examEvents={examEvents}
+          onOpenExamDateModal={onOpenExamDateModal}
+        />
       )}
     </div>
   );
