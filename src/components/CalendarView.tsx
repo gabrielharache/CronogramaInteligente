@@ -655,12 +655,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                     {/* Study Points & Exams inside this Day */}
                     {calendarDensity === 'grouped' ? (
-                      /* Grouped Mode: Clean, uncluttered capsules for Lei Seca, Jurisprudência, Doutrina */
-                      <div className="space-y-2 flex-1 flex flex-col justify-between">
+                      /* Grouped Mode: Clean flat rows for Doutrina, Lei Seca, Jurisprudência */
+                      <div className="flex-1 flex flex-col justify-between gap-2">
                         <div className="space-y-1.5">
                           {/* Render Exams */}
                           {examsOnThisDay.map((ev) => (
-                            <div
+                            <button
+                              type="button"
                               key={`${ev.type}-${ev.id}`}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -668,201 +669,131 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   onOpenExamDateModal();
                                 }
                               }}
-                              className={`p-2 rounded-lg border-2 text-left cursor-pointer transition-all shadow-3xs hover:scale-[1.02] flex items-center gap-1.5 ${
+                              className={`w-full px-2 py-1.5 rounded-lg border text-left cursor-pointer transition-colors ${
                                 ev.isActive
-                                  ? 'bg-rose-50 border-rose-300 hover:border-rose-400 text-rose-950 font-bold'
-                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 text-zinc-500 font-medium'
+                                  ? 'bg-rose-50/70 border-rose-200 hover:border-rose-300 text-rose-900'
+                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 text-zinc-600'
                               }`}
-                              title="Data Oficial da Prova do Concurso. Clique para alterar."
+                              title="Data oficial da prova. Clique para alterar."
                             >
-                              <span className="text-xs shrink-0">🏆</span>
-                              <div className="flex-1 min-w-0">
-                                <div className="text-[8px] uppercase font-mono tracking-wider opacity-75">
-                                  {ev.isActive ? 'PROVA ATIVA' : 'OUTRA PROVA'}
-                                </div>
-                                <div className="text-[10px] leading-tight font-extrabold truncate text-rose-900">
-                                  {ev.title}
-                                </div>
+                              <div className="text-[10px] font-medium opacity-80 leading-none mb-0.5">
+                                {ev.isActive ? 'Dia de prova' : 'Outra prova'}
                               </div>
-                            </div>
+                              <div className="text-[11px] leading-tight font-semibold truncate">
+                                {ev.title}
+                              </div>
+                            </button>
                           ))}
 
                           {pointsOnThisDay.length === 0 ? (
-                            <div 
+                            <button
+                              type="button"
                               onClick={() => onNovoPontoNaData(dateStr)}
-                              className="h-20 border border-dashed border-zinc-200/80 rounded-lg flex flex-col items-center justify-center text-zinc-300 hover:text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50/50 transition-all cursor-pointer text-center p-2 group/empty"
+                              className="w-full h-20 border border-dashed border-zinc-200/80 rounded-lg flex flex-col items-center justify-center text-zinc-300 hover:text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50/60 transition-colors cursor-pointer text-center p-2 group/empty"
                               title="Clique para agendar novo tópico"
                             >
-                              <Plus className="w-4 h-4 opacity-40 group-hover/empty:opacity-100 transition-opacity mb-1" />
-                              <span className="text-[10px] font-medium opacity-60 group-hover/empty:opacity-100">Disponível</span>
-                            </div>
+                              <Plus className="w-3.5 h-3.5 opacity-50 group-hover/empty:opacity-100 transition-opacity mb-1" />
+                              <span className="text-[11px] font-medium opacity-70 group-hover/empty:opacity-100">
+                                Livre
+                              </span>
+                            </button>
                           ) : (
                             (() => {
-                              const leiSecaList = pointsOnThisDay.filter(p => p.tipoEstudo === 'lei_seca');
-                              const jurisList = pointsOnThisDay.filter(p => p.tipoEstudo === 'jurisprudencia');
-                              const doutrinaList = pointsOnThisDay.filter(p => p.tipoEstudo === 'doutrina' || !p.tipoEstudo);
+                              const rawGroups: Array<{
+                                key: TipoEstudo;
+                                label: string;
+                                icon: React.ComponentType<{ className?: string }>;
+                                iconClass: string;
+                                list: PontoEstudo[];
+                              }> = [
+                                {
+                                  key: 'doutrina',
+                                  label: 'Doutrina',
+                                  icon: BookOpen,
+                                  iconClass: 'text-[#EA580C]',
+                                  list: pointsOnThisDay.filter(
+                                    (p) => p.tipoEstudo === 'doutrina' || !p.tipoEstudo
+                                  )
+                                },
+                                {
+                                  key: 'lei_seca',
+                                  label: 'Lei Seca',
+                                  icon: Scale,
+                                  iconClass: 'text-amber-700',
+                                  list: pointsOnThisDay.filter((p) => p.tipoEstudo === 'lei_seca')
+                                },
+                                {
+                                  key: 'jurisprudencia',
+                                  label: 'Jurisprudência',
+                                  icon: Landmark,
+                                  iconClass: 'text-[#8C1C2C]',
+                                  list: pointsOnThisDay.filter(
+                                    (p) => p.tipoEstudo === 'jurisprudencia'
+                                  )
+                                }
+                              ];
+                              const groups = rawGroups.filter((g) => g.list.length > 0);
 
                               return (
-                                <>
-                                  {/* 1. Lei Seca Capsule */}
-                                  {leiSecaList.length > 0 && (
-                                    <div
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenDayModal(dateStr, 'lei_seca');
-                                      }}
-                                      className="p-2 rounded-lg border border-amber-200/90 bg-amber-50/60 hover:bg-amber-100/90 hover:border-amber-300 transition-all cursor-pointer shadow-3xs group/c text-left"
-                                      title="Clique para abrir os cards de Lei Seca deste dia"
-                                    >
-                                      <div className="flex items-center justify-between gap-1 mb-1">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <Scale className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                                          <span className="text-[11px] font-bold text-amber-950 uppercase tracking-tight truncate">
-                                            Lei Seca
+                                <div className="divide-y divide-zinc-100">
+                                  {groups.map((group) => {
+                                    const GroupIcon = group.icon;
+                                    const lidosCount = group.list.filter((p) => p.lido).length;
+                                    const allGroupDone = group.list.every(
+                                      (p) => p.lido && p.qFeitas
+                                    );
+                                    const subjectsSummary = Array.from(
+                                      new Set(group.list.map((p) => p.materia))
+                                    ).join(', ');
+
+                                    return (
+                                      <button
+                                        key={group.key}
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleOpenDayModal(dateStr, group.key);
+                                        }}
+                                        className="w-full py-1.5 px-1.5 -mx-1.5 first:pt-0.5 rounded-md hover:bg-zinc-50 transition-colors cursor-pointer text-left block"
+                                        title={`Abrir ${group.label} de ${formatarDataBr(dateStr)}`}
+                                      >
+                                        <div className="flex items-center justify-between gap-1.5">
+                                          <span className="flex items-center gap-1.5 min-w-0">
+                                            <GroupIcon
+                                              className={`w-3.5 h-3.5 shrink-0 ${group.iconClass}`}
+                                            />
+                                            <span className="text-xs font-semibold text-zinc-800 truncate">
+                                              {group.label}
+                                            </span>
+                                          </span>
+
+                                          <span
+                                            className={`font-mono text-[11px] tabular-nums shrink-0 flex items-center gap-0.5 ${
+                                              allGroupDone
+                                                ? 'text-emerald-700 font-semibold'
+                                                : 'text-zinc-500'
+                                            }`}
+                                          >
+                                            {allGroupDone && <Check className="w-3 h-3" />}
+                                            <span>
+                                              {lidosCount}/{group.list.length}
+                                            </span>
                                           </span>
                                         </div>
-                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-amber-200/80 text-amber-900 shrink-0 border border-amber-300/60">
-                                          {leiSecaList.length}
-                                        </span>
-                                      </div>
 
-                                      <div className="flex items-center justify-between text-[10px] text-amber-900/80 mb-1">
-                                        <span>
-                                          {leiSecaList.filter(p => p.lido).length}/{leiSecaList.length} lidos
-                                        </span>
-                                        {leiSecaList.every(p => p.lido && p.qFeitas) && (
-                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
-                                            <Check className="w-3 h-3" /> Feito
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
-                                        {Array.from(new Set(leiSecaList.map(p => p.materia))).slice(0, 2).map(mat => (
-                                          <span
-                                            key={mat}
-                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-amber-200/60 truncate max-w-[95px]"
-                                          >
-                                            {mat}
-                                          </span>
-                                        ))}
-                                        {new Set(leiSecaList.map(p => p.materia)).size > 2 && (
-                                          <span className="text-[8px] text-amber-700 font-bold">
-                                            +{new Set(leiSecaList.map(p => p.materia)).size - 2}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* 2. Jurisprudência Capsule */}
-                                  {jurisList.length > 0 && (
-                                    <div
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenDayModal(dateStr, 'jurisprudencia');
-                                      }}
-                                      className="p-2 rounded-lg border border-rose-200/90 bg-rose-50/60 hover:bg-rose-100/90 hover:border-rose-300 transition-all cursor-pointer shadow-3xs group/c text-left"
-                                      title="Clique para abrir os cards de Jurisprudência deste dia"
-                                    >
-                                      <div className="flex items-center justify-between gap-1 mb-1">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <Landmark className="w-3.5 h-3.5 text-[#8C1C2C] shrink-0" />
-                                          <span className="text-[11px] font-bold text-rose-950 uppercase tracking-tight truncate">
-                                            Jurisprudência
-                                          </span>
+                                        <div className="text-[11px] text-zinc-500 truncate mt-0.5 pl-5">
+                                          {subjectsSummary}
                                         </div>
-                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-rose-200/80 text-rose-900 shrink-0 border border-rose-300/60">
-                                          {jurisList.length}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center justify-between text-[10px] text-rose-900/80 mb-1">
-                                        <span>
-                                          {jurisList.filter(p => p.lido).length}/{jurisList.length} lidos
-                                        </span>
-                                        {jurisList.every(p => p.lido && p.qFeitas) && (
-                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
-                                            <Check className="w-3 h-3" /> Feito
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
-                                        {Array.from(new Set(jurisList.map(p => p.materia))).slice(0, 2).map(mat => (
-                                          <span
-                                            key={mat}
-                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-rose-200/60 truncate max-w-[95px]"
-                                          >
-                                            {mat}
-                                          </span>
-                                        ))}
-                                        {new Set(jurisList.map(p => p.materia)).size > 2 && (
-                                          <span className="text-[8px] text-rose-700 font-bold">
-                                            +{new Set(jurisList.map(p => p.materia)).size - 2}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* 3. Doutrina Capsule */}
-                                  {doutrinaList.length > 0 && (
-                                    <div
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenDayModal(dateStr, 'doutrina');
-                                      }}
-                                      className="p-2 rounded-lg border border-orange-200/90 bg-orange-50/60 hover:bg-orange-100/90 hover:border-orange-300 transition-all cursor-pointer shadow-3xs group/c text-left"
-                                      title="Clique para abrir os cards de Doutrina deste dia"
-                                    >
-                                      <div className="flex items-center justify-between gap-1 mb-1">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <BookOpen className="w-3.5 h-3.5 text-orange-700 shrink-0" />
-                                          <span className="text-[11px] font-bold text-orange-950 uppercase tracking-tight truncate">
-                                            Doutrina
-                                          </span>
-                                        </div>
-                                        <span className="font-mono text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-orange-200/80 text-orange-900 shrink-0 border border-orange-300/60">
-                                          {doutrinaList.length}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center justify-between text-[10px] text-orange-900/80 mb-1">
-                                        <span>
-                                          {doutrinaList.filter(p => p.lido).length}/{doutrinaList.length} lidos
-                                        </span>
-                                        {doutrinaList.every(p => p.lido && p.qFeitas) && (
-                                          <span className="text-emerald-700 font-bold flex items-center gap-0.5">
-                                            <Check className="w-3 h-3" /> Feito
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-1 flex-wrap overflow-hidden max-h-5">
-                                        {Array.from(new Set(doutrinaList.map(p => p.materia))).slice(0, 2).map(mat => (
-                                          <span
-                                            key={mat}
-                                            className="text-[9px] font-medium px-1 py-0.2 rounded text-zinc-700 bg-white/90 border border-orange-200/60 truncate max-w-[95px]"
-                                          >
-                                            {mat}
-                                          </span>
-                                        ))}
-                                        {new Set(doutrinaList.map(p => p.materia)).size > 2 && (
-                                          <span className="text-[8px] text-orange-700 font-bold">
-                                            +{new Set(doutrinaList.map(p => p.materia)).size - 2}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
-                                </>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               );
                             })()
                           )}
                         </div>
 
-                        {/* Open Day Button on bottom of cell */}
+                        {/* Subtle Footer Link (replaces repeated black button on every cell) */}
                         {pointsOnThisDay.length > 0 && (
                           <button
                             type="button"
@@ -870,12 +801,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               e.stopPropagation();
                               handleOpenDayModal(dateStr, 'todos');
                             }}
-                            className="w-full mt-2 py-1.5 px-2 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg text-[10px] font-bold flex items-center justify-between transition-all cursor-pointer shadow-3xs group/btn"
-                            title="Clique para abrir todos os cards deste dia com detalhes completos"
+                            className="w-full pt-2 border-t border-zinc-100 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 flex items-center justify-between transition-colors cursor-pointer group/btn"
+                            title="Abrir todos os tópicos deste dia"
                           >
-                            <span>Abrir dia</span>
-                            <span className="flex items-center gap-1 text-zinc-300 group-hover/btn:text-white transition-colors">
-                              <span>{pointsOnThisDay.length} {pointsOnThisDay.length === 1 ? 'tópico' : 'tópicos'}</span>
+                            <span className="font-mono tabular-nums">
+                              {pointsOnThisDay.length}{' '}
+                              {pointsOnThisDay.length === 1 ? 'tópico' : 'tópicos'}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-zinc-400 group-hover/btn:text-zinc-900 transition-colors">
+                              <span>Abrir</span>
                               <ArrowRight className="w-3 h-3" />
                             </span>
                           </button>
@@ -956,38 +890,75 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               } ${isDone ? 'opacity-75' : ''}`}
                               title={isBatchMode ? "Clique para selecionar" : "Clique para detalhes ou arraste para reagendar"}
                             >
-                              {/* Subject & Type header */}
-                              <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  {isBatchMode && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        toggleSelectPoint(p.id);
-                                      }}
-                                      className="p-0.5 rounded text-zinc-700 hover:text-black cursor-pointer shrink-0"
-                                    >
-                                      {isSelected ? (
-                                        <CheckSquare className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 text-white" />
-                                      ) : (
-                                        <Square className="w-3.5 h-3.5 text-zinc-400" />
-                                      )}
-                                    </button>
-                                  )}
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: spineColor }}
-                                  />
-                                  <span
-                                    className="font-bold text-[11px] uppercase tracking-wide truncate"
-                                    style={{ color: spineColor }}
+                              {/* Subject etiqueta & Type header */}
+                              {(() => {
+                                const normalizedMateria = (p.materia || '')
+                                  .normalize('NFD')
+                                  .replace(/[\u0300-\u036f]/g, '')
+                                  .trim()
+                                  .toLowerCase();
+                                const isMateriaLeiOuJurisp =
+                                  normalizedMateria === 'lei seca' ||
+                                  normalizedMateria === 'jurisprudencia' ||
+                                  normalizedMateria.startsWith('lei seca') ||
+                                  normalizedMateria.startsWith('jurisprudencia');
+                                const isTipoLeiOuJurisp =
+                                  p.tipoEstudo === 'lei_seca' || p.tipoEstudo === 'jurisprudencia';
+                                const showColoredTag =
+                                  !isMateriaLeiOuJurisp && !isTipoLeiOuJurisp;
+                                const hideSubjectName =
+                                  isMateriaLeiOuJurisp && isTipoLeiOuJurisp;
+
+                                return (
+                                  <div
+                                    className={`flex items-center gap-1.5 mb-1.5 ${
+                                      hideSubjectName && !isBatchMode
+                                        ? 'justify-start'
+                                        : 'justify-between'
+                                    }`}
                                   >
-                                    {p.materia}
-                                  </span>
-                                </div>
-                                {renderInteractiveTipoBadge(p)}
-                              </div>
+                                    {(!hideSubjectName || isBatchMode) && (
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {isBatchMode && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              toggleSelectPoint(p.id);
+                                            }}
+                                            className="p-0.5 rounded text-zinc-700 hover:text-black cursor-pointer shrink-0"
+                                          >
+                                            {isSelected ? (
+                                              <CheckSquare className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 text-white" />
+                                            ) : (
+                                              <Square className="w-3.5 h-3.5 text-zinc-400" />
+                                            )}
+                                          </button>
+                                        )}
+
+                                        {!hideSubjectName &&
+                                          (showColoredTag ? (
+                                            <span
+                                              className="inline-block px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold leading-tight text-white truncate max-w-full"
+                                              style={{ backgroundColor: spineColor }}
+                                              title={p.materia}
+                                            >
+                                              {p.materia}
+                                            </span>
+                                          ) : (
+                                            <span
+                                              className="text-[10px] font-medium text-zinc-500 truncate"
+                                              title={p.materia}
+                                            >
+                                              {p.materia}
+                                            </span>
+                                          ))}
+                                      </div>
+                                    )}
+                                    {renderInteractiveTipoBadge(p)}
+                                  </div>
+                                );
+                              })()}
 
                               {/* Full Topic Title */}
                               <div className={`font-medium text-xs text-zinc-900 leading-snug flex items-center flex-wrap gap-1 ${

@@ -1,18 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ViewMode, TipoEstudo, Cronograma } from '../types';
-import { 
-  Search, 
-  Plus, 
-  X, 
-  BookOpen, 
-  Scale, 
-  Landmark,
-  ChevronDown,
+import {
+  Search,
+  Plus,
+  X,
+  SlidersHorizontal,
   Settings,
   Trash2,
   CalendarRange,
   CalendarDays,
   Layers,
+  Palette,
+  Upload,
+  Download,
   Sliders
 } from 'lucide-react';
 
@@ -49,6 +49,8 @@ interface FilterBarProps {
   onOpenReorganize?: () => void;
   onOpenSubjectManager?: () => void;
   onOpenBulkEditModal?: () => void;
+  onOpenImport?: () => void;
+  onOpenExport?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -57,11 +59,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   selectedMateria,
   onMateriaChange,
   materias,
-  materiasCores,
   materiasCounts,
-  cronogramas,
-  activeCronogramaId,
-  onCronogramaChange,
   onOpenCronogramaManager,
   tipoEstudoFilter,
   onTipoEstudoFilterChange,
@@ -78,184 +76,269 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onClearDates,
   onOpenReorganize,
   onOpenSubjectManager,
-  onOpenBulkEditModal
+  onOpenBulkEditModal,
+  onOpenImport,
+  onOpenExport
 }) => {
-  const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
+
+  const activeFilterCount =
+    (selectedMateria !== 'todas' ? 1 : 0) +
+    (statusFilter !== 'todos' ? 1 : 0) +
+    (diffFilter !== 'todas' ? 1 : 0) +
+    (tipoEstudoFilter !== 'todos' ? 1 : 0);
+
+  const handleClearAllFilters = () => {
+    onSearchChange('');
+    onMateriaChange('todas');
+    onStatusFilterChange('todos');
+    onDiffFilterChange('todas');
+    onTipoEstudoFilterChange('todos');
+  };
+
+  const tipoLabelMap: Record<TipoEstudo, string> = {
+    doutrina: 'Doutrina',
+    lei_seca: 'Lei Seca',
+    jurisprudencia: 'Jurisprudência'
+  };
+
+  const statusLabelMap: Record<string, string> = {
+    'pendentes-leitura': 'Pendentes',
+    lidos: 'Estudados',
+    'questoes-feitas': 'Com questões',
+    '100-concluido': '100% concluídos'
+  };
+
+  const diffLabelMap: Record<string, string> = {
+    facil: 'Fácil',
+    medio: 'Médio',
+    dificil: 'Difícil',
+    sem: 'Sem questões'
+  };
 
   return (
-    <div className="space-y-4 mb-4">
-      {/* 1. View Underline Tabs: Semanas | Matérias | Mês */}
-      <div className="flex items-center justify-between border-b border-zinc-200">
-        <div className="flex items-center gap-6">
-          <button
-            onClick={() => onViewModeChange('materias')}
-            className={`pb-2.5 text-sm font-semibold transition-all relative ${
-              viewMode === 'materias'
-                ? 'text-zinc-900 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            Matérias
-          </button>
-
-          <button
-            onClick={() => onViewModeChange('semanal')}
-            className={`pb-2.5 text-sm font-semibold transition-all relative ${
-              viewMode === 'semanal'
-                ? 'text-zinc-900 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            Semanas
-          </button>
-
-          <button
-            onClick={() => onViewModeChange('calendario')}
-            className={`pb-2.5 text-sm font-semibold transition-all relative ${
-              viewMode === 'calendario'
-                ? 'text-zinc-900 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            Mês (Calendário)
-          </button>
+    <div className="space-y-3 mb-5">
+      {/* Main Unified Toolbar Row */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-200 pb-3">
+        {/* Left: Segmented View Switcher */}
+        <div className="inline-flex items-center p-0.5 bg-zinc-200/70 rounded-lg self-start shrink-0">
+          {(
+            [
+              { id: 'materias', label: 'Matérias' },
+              { id: 'semanal', label: 'Semanas' },
+              { id: 'calendario', label: 'Mês' }
+            ] as Array<{ id: ViewMode; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onViewModeChange(tab.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === tab.id
+                  ? 'bg-white text-zinc-900 shadow-2xs'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {/* New Point button & Settings Gear on right */}
-        <div className="flex items-center gap-2 mb-2">
-          {/* Settings Menu Dropdown */}
-          <div className="relative">
+        {/* Right: Search + Filters Button + Tools Menu + Primary CTA */}
+        <div className="flex items-center gap-2 flex-1 md:justify-end">
+          {/* Compact Search */}
+          <div className="relative flex-1 md:max-w-[260px]">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Buscar tópico, lei ou nota..."
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-zinc-200 rounded-lg text-zinc-900 placeholder-zinc-400 focus:outline-hidden focus:border-zinc-900"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                aria-label="Limpar busca"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Filters Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isFiltersOpen || activeFilterCount > 0
+                ? 'bg-zinc-900 text-white border-zinc-900'
+                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-300 hover:text-zinc-900'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Filtros</span>
+            {activeFilterCount > 0 && (
+              <span className="font-mono text-[10px] bg-white/20 px-1.5 py-0.2 rounded tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {/* Unified Cronograma Tools Dropdown */}
+          <div className="relative shrink-0">
             <button
-              onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-              className="inline-flex items-center justify-center p-2 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded transition-colors cursor-pointer"
-              title="Opções e ferramentas do cronograma"
+              type="button"
+              onClick={() => setIsToolsOpen((prev) => !prev)}
+              className="inline-flex items-center justify-center p-1.5 bg-white border border-zinc-200 text-zinc-600 hover:text-zinc-900 hover:border-zinc-300 rounded-lg transition-colors cursor-pointer"
+              title="Ferramentas do cronograma"
+              aria-label="Ferramentas do cronograma"
             >
-              <Settings className={`w-4.5 h-4.5 transition-transform duration-200 ${isSettingsOpen ? 'rotate-45' : ''}`} />
+              <Settings className="w-4 h-4" />
             </button>
 
-            {isSettingsOpen && (
+            {isToolsOpen && (
               <>
-                {/* Invisible overlay to close when clicking outside */}
-                <div className="fixed inset-0 z-40" onClick={() => setIsSettingsOpen(false)} />
-                
-                <div className="absolute right-0 mt-1.5 w-64 bg-white border border-zinc-200 rounded-lg shadow-xl py-1 z-50 animate-in fade-in slide-in-from-top-1 duration-100 origin-top-right">
-                  <div className="px-3 py-1.5 border-b border-zinc-100">
-                    <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Ferramentas do Cronograma</p>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setIsToolsOpen(false)}
+                />
+                <div className="absolute right-0 mt-1.5 w-60 bg-white border border-zinc-200 rounded-lg shadow-xl py-1.5 z-50 text-xs">
+                  <div className="px-3 py-1 text-[11px] font-semibold text-zinc-400">
+                    Organização
                   </div>
-                  
-                  <div className="p-1 space-y-0.5">
-                    <button
-                      onClick={() => {
-                        setIsSettingsOpen(false);
-                        if (onClearDates) onClearDates('cronograma');
-                      }}
-                      className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
-                    >
-                      <div className="p-1 bg-red-50 rounded text-red-600 mt-0.5">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-zinc-900">Limpar datas do cronograma</p>
-                        <p className="text-[10px] text-zinc-500">Remove o planejamento de datas deste cronograma</p>
-                      </div>
-                    </button>
 
-                    {totalFiltrados < totalGeral && (
-                      <button
-                        onClick={() => {
-                          setIsSettingsOpen(false);
-                          if (onClearDates) onClearDates('filtrados');
-                        }}
-                        className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
-                      >
-                        <div className="p-1 bg-amber-50 rounded text-amber-600 mt-0.5">
+                  {onOpenReorganize && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsOpen(false);
+                        onOpenReorganize();
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                    >
+                      <CalendarDays className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Reorganizar datas</span>
+                    </button>
+                  )}
+
+                  {onOpenSubjectManager && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsOpen(false);
+                        onOpenSubjectManager();
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                    >
+                      <Palette className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Cores e matérias</span>
+                    </button>
+                  )}
+
+                  {onOpenBulkEditModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsOpen(false);
+                        onOpenBulkEditModal();
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Alterar tipos em lote</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsOpen(false);
+                      onOpenCronogramaManager();
+                    }}
+                    className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Gerenciar cronogramas</span>
+                  </button>
+
+                  {(onOpenImport || onOpenExport) && (
+                    <>
+                      <div className="my-1 border-t border-zinc-100" />
+                      <div className="px-3 py-1 text-[11px] font-semibold text-zinc-400">
+                        Dados e Backup
+                      </div>
+                      {onOpenImport && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsToolsOpen(false);
+                            onOpenImport();
+                          }}
+                          className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Importar (MD / JSON)</span>
+                        </button>
+                      )}
+                      {onOpenExport && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsToolsOpen(false);
+                            onOpenExport();
+                          }}
+                          className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Exportar cronograma</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {onClearDates && (
+                    <>
+                      <div className="my-1 border-t border-zinc-100" />
+                      {totalFiltrados < totalGeral && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsToolsOpen(false);
+                            onClearDates('filtrados');
+                          }}
+                          className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-amber-700 hover:bg-amber-50 cursor-pointer"
+                        >
                           <CalendarRange className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-zinc-900">Limpar datas filtradas</p>
-                          <p className="text-[10px] text-zinc-500">Remove datas apenas dos {totalFiltrados} tópicos visíveis</p>
-                        </div>
-                      </button>
-                    )}
-
-                    {onOpenReorganize && (
+                          <span>Limpar datas filtradas ({totalFiltrados})</span>
+                        </button>
+                      )}
                       <button
+                        type="button"
                         onClick={() => {
-                          setIsSettingsOpen(false);
-                          onOpenReorganize();
+                          setIsToolsOpen(false);
+                          onClearDates('cronograma');
                         }}
-                        className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
+                        className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-rose-600 hover:bg-rose-50 cursor-pointer"
                       >
-                        <div className="p-1 bg-zinc-100 rounded text-zinc-700 mt-0.5">
-                          <CalendarDays className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-zinc-900">Reorganizar cronograma</p>
-                          <p className="text-[10px] text-zinc-500">Abre assistente para distribuir tópicos</p>
-                        </div>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Limpar todas as datas</span>
                       </button>
-                    )}
-
-                    {onOpenSubjectManager && (
-                      <button
-                        onClick={() => {
-                          setIsSettingsOpen(false);
-                          onOpenSubjectManager();
-                        }}
-                        className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
-                      >
-                        <div className="p-1 bg-zinc-100 rounded text-zinc-700 mt-0.5">
-                          <Layers className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-zinc-900">Gerenciar matérias</p>
-                          <p className="text-[10px] text-zinc-500">Altera as cores, ordem e renomeia</p>
-                        </div>
-                      </button>
-                    )}
-
-                    {onOpenBulkEditModal && (
-                      <button
-                        onClick={() => {
-                          setIsSettingsOpen(false);
-                          onOpenBulkEditModal();
-                        }}
-                        className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors cursor-pointer"
-                      >
-                        <div className="p-1 bg-[#FFF7ED] rounded text-[#C2410C] mt-0.5">
-                          <Layers className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-zinc-900">Alterar tipos em lote</p>
-                          <p className="text-[10px] text-zinc-500">Muda tópicos para Doutrina, Lei Seca ou Jurisprudência</p>
-                        </div>
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => {
-                        setIsSettingsOpen(false);
-                        onOpenCronogramaManager();
-                      }}
-                      className="w-full text-left flex items-start gap-2.5 px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-50 rounded-md transition-colors border-t border-zinc-100 pt-2 mt-1 cursor-pointer"
-                    >
-                      <div className="p-1 bg-zinc-100 rounded text-zinc-700 mt-0.5">
-                        <Sliders className="w-3.5 h-3.5" />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-zinc-900">Gerenciar cronogramas</p>
-                        <p className="text-[10px] text-zinc-500">Altera nome, descrição ou edital vinculado</p>
-                      </div>
-                    </button>
-                  </div>
+                    </>
+                  )}
                 </div>
               </>
             )}
           </div>
 
+          {/* Primary CTA: Novo Ponto */}
           <button
+            type="button"
             onClick={onNovoPonto}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-black text-white rounded shadow-2xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-black text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Novo ponto</span>
@@ -263,147 +346,150 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
       </div>
 
-      {/* 2. Search & Select Filters */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Buscar tópico, lei ou anotação..."
-            className="w-full pl-8 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-zinc-200 rounded text-zinc-900 placeholder-zinc-400 focus:outline-hidden focus:border-zinc-900 shadow-2xs"
-          />
-          {search && (
-            <button
-              onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+      {/* Collapsible Filter Panel (Shown on demand) */}
+      {isFiltersOpen && (
+        <div className="p-3.5 bg-white border border-zinc-200 rounded-xl space-y-3 animate-in fade-in slide-in-from-top-1 duration-150">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-zinc-500 mb-1">
+                Matéria
+              </label>
+              <select
+                value={selectedMateria}
+                onChange={(e) => onMateriaChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-hidden focus:border-zinc-900 cursor-pointer"
+              >
+                <option value="todas">Todas as matérias</option>
+                {materias.map((m) => (
+                  <option key={m} value={m}>
+                    {m} ({materiasCounts[m] || 0})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* Dropdowns */}
-        <div className="flex items-center flex-wrap gap-2">
-          {/* Todas as matérias Dropdown */}
-          <select
-            value={selectedMateria}
-            onChange={(e) => onMateriaChange(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-200 rounded text-zinc-700 focus:outline-hidden focus:border-zinc-900 shadow-2xs cursor-pointer"
-          >
-            <option value="todas">Todas as matérias</option>
-            {materias.map(m => (
-              <option key={m} value={m}>
-                {m} ({materiasCounts[m] || 0})
-              </option>
-            ))}
-          </select>
+            <div>
+              <label className="block text-[11px] font-medium text-zinc-500 mb-1">
+                Status
+              </label>
+              <select
+                value={statusFilter}
+                onChange={(e) => onStatusFilterChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-hidden focus:border-zinc-900 cursor-pointer"
+              >
+                <option value="todos">Todos os status</option>
+                <option value="pendentes-leitura">Apenas pendentes</option>
+                <option value="lidos">Apenas estudados</option>
+                <option value="questoes-feitas">Com questões registradas</option>
+                <option value="100-concluido">100% concluídos</option>
+              </select>
+            </div>
 
-          {/* Status Dropdown */}
-          <select
-            value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-200 rounded text-zinc-700 focus:outline-hidden focus:border-zinc-900 shadow-2xs cursor-pointer"
-          >
-            <option value="todos">Todos os status</option>
-            <option value="pendentes-leitura">Apenas pendentes</option>
-            <option value="lidos">Apenas estudados</option>
-            <option value="questoes-feitas">Questões registradas</option>
-            <option value="100-concluido">100% concluídos</option>
-          </select>
+            <div>
+              <label className="block text-[11px] font-medium text-zinc-500 mb-1">
+                Dificuldade (por acertos)
+              </label>
+              <select
+                value={diffFilter}
+                onChange={(e) => onDiffFilterChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-hidden focus:border-zinc-900 cursor-pointer"
+              >
+                <option value="todas">Todas as dificuldades</option>
+                <option value="facil">Fácil (≥ 70%)</option>
+                <option value="medio">Médio (46% a 69%)</option>
+                <option value="dificil">Difícil (≤ 45%)</option>
+                <option value="sem">Sem questões</option>
+              </select>
+            </div>
+          </div>
 
-          {/* Dificuldade Dropdown */}
-          <select
-            value={diffFilter}
-            onChange={(e) => onDiffFilterChange(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-200 rounded text-zinc-700 focus:outline-hidden focus:border-zinc-900 shadow-2xs cursor-pointer"
-            title="Classificação automática por acertos: Fácil (≥70%), Médio (46%-69%), Difícil (≤45%)"
-          >
-            <option value="todas">Todas as dificuldades</option>
-            <option value="facil">Fácil (≥ 70% acertos)</option>
-            <option value="medio">Médio (46% a 69% acertos)</option>
-            <option value="dificil">Difícil (≤ 45% acertos)</option>
-            <option value="sem">Sem questões</option>
-          </select>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">
+            <div className="flex items-center gap-1 p-0.5 bg-zinc-100 rounded-lg overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'todos', label: 'Todos', count: tipoEstudoCounts.todos },
+                  { id: 'doutrina', label: 'Doutrina', count: tipoEstudoCounts.doutrina },
+                  { id: 'lei_seca', label: 'Lei Seca', count: tipoEstudoCounts.lei_seca },
+                  {
+                    id: 'jurisprudencia',
+                    label: 'Jurisprudência',
+                    count: tipoEstudoCounts.jurisprudencia
+                  }
+                ] as Array<{ id: TipoEstudo | 'todos'; label: string; count: number }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onTipoEstudoFilterChange(opt.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    tipoEstudoFilter === opt.id
+                      ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  <span className="ml-1 font-mono text-[10px] text-zinc-400 tabular-nums">
+                    {opt.count}
+                  </span>
+                </button>
+              ))}
+            </div>
 
-          {/* Total topics counter */}
-          <div className="text-xs text-zinc-500 font-sans pl-1">
-            <span className="font-semibold text-zinc-800">{totalFiltrados}</span> tópicos
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 hover:underline cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* 3. Tipo de Estudo Filter Chips: Doutrina, Lei Seca, Jurisprudência */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-        <button
-          onClick={() => onTipoEstudoFilterChange('todos')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 ${
-            tipoEstudoFilter === 'todos'
-              ? 'bg-zinc-900 text-white border-zinc-900 font-semibold'
-              : 'bg-white text-zinc-700 hover:text-zinc-900 border-zinc-200'
-          }`}
-        >
-          <span>Todos</span>
-          <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'todos' ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-500'
-          }`}>
-            {tipoEstudoCounts.todos}
-          </span>
-        </button>
+      {/* Quiet Active Filter Summary Line */}
+      {(activeFilterCount > 0 || search.trim()) && (
+        <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-zinc-500">
+          <div className="flex items-center flex-wrap gap-1.5">
+            <span className="font-mono text-zinc-700 font-semibold tabular-nums">
+              {totalFiltrados} de {totalGeral} tópicos
+            </span>
+            {selectedMateria !== 'todas' && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{selectedMateria}</span>
+              </>
+            )}
+            {tipoEstudoFilter !== 'todos' && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{tipoLabelMap[tipoEstudoFilter]}</span>
+              </>
+            )}
+            {statusFilter !== 'todos' && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{statusLabelMap[statusFilter] || statusFilter}</span>
+              </>
+            )}
+            {diffFilter !== 'todas' && (
+              <>
+                <span className="text-zinc-300">·</span>
+                <span>{diffLabelMap[diffFilter] || diffFilter}</span>
+              </>
+            )}
+          </div>
 
-        <button
-          onClick={() => onTipoEstudoFilterChange('doutrina')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
-            tipoEstudoFilter === 'doutrina'
-              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
-              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
-          }`}
-        >
-          <BookOpen className={`w-3 h-3 ${tipoEstudoFilter === 'doutrina' ? 'text-amber-400' : 'text-[#EA580C]'}`} />
-          <span>Doutrina</span>
-          <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'doutrina' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
-          }`}>
-            {tipoEstudoCounts.doutrina}
-          </span>
-        </button>
-
-        <button
-          onClick={() => onTipoEstudoFilterChange('lei_seca')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
-            tipoEstudoFilter === 'lei_seca'
-              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
-              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
-          }`}
-        >
-          <Scale className={`w-3 h-3 ${tipoEstudoFilter === 'lei_seca' ? 'text-zinc-300' : 'text-[#71717A]'}`} />
-          <span>Lei Seca</span>
-          <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'lei_seca' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
-          }`}>
-            {tipoEstudoCounts.lei_seca}
-          </span>
-        </button>
-
-        <button
-          onClick={() => onTipoEstudoFilterChange('jurisprudencia')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors shrink-0 cursor-pointer ${
-            tipoEstudoFilter === 'jurisprudencia'
-              ? 'bg-zinc-900 text-white border-zinc-900 font-bold shadow-2xs'
-              : 'bg-white text-zinc-700 hover:bg-zinc-50 border-zinc-200'
-          }`}
-        >
-          <Landmark className={`w-3 h-3 ${tipoEstudoFilter === 'jurisprudencia' ? 'text-rose-300' : 'text-[#8C1C2C]'}`} />
-          <span>Jurisprudência</span>
-          <span className={`text-[10px] font-mono px-1 rounded ${
-            tipoEstudoFilter === 'jurisprudencia' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-100 text-zinc-500'
-          }`}>
-            {tipoEstudoCounts.jurisprudencia}
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={handleClearAllFilters}
+            className="text-xs font-semibold text-zinc-700 hover:text-zinc-900 hover:underline cursor-pointer"
+          >
+            Limpar tudo
+          </button>
+        </div>
+      )}
     </div>
   );
 };

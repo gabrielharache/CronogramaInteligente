@@ -9,7 +9,7 @@ import {
   getInitialState, 
   getEmptyUserState 
 } from './utils/storage';
-import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica } from './utils/helpers';
+import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica, calcularPercentualAcerto } from './utils/helpers';
 import { COLOR_PALETTE } from './data/seed';
 import confetti from 'canvas-confetti';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -19,7 +19,7 @@ import { AuthPage } from './components/auth/AuthPage';
 import { Header } from './components/Header';
 import { SidebarNav } from './components/SidebarNav';
 import { FilterBar } from './components/FilterBar';
-import { SidebarProgresso } from './components/SidebarProgresso';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { WeeklyListView } from './components/WeeklyListView';
 import { CalendarView } from './components/CalendarView';
 import { SubjectGroupView } from './components/SubjectGroupView';
@@ -33,7 +33,7 @@ import { RevisaoView } from './components/RevisaoView';
 import { PontoModal } from './components/modals/PontoModal';
 import { EditalModal } from './components/modals/EditalModal';
 import { EditalSmartImportModal } from './components/modals/EditalSmartImportModal';
-import { DetailPontoModal } from './components/modals/DetailPontoModal';
+import { DetailPontoModal, DetailDrawerTab } from './components/modals/DetailPontoModal';
 import { ReorganizeModal } from './components/modals/ReorganizeModal';
 import { SubjectManagerModal } from './components/modals/SubjectManagerModal';
 import { ImportBackupModal, ImportScheduleDestination } from './components/modals/ImportBackupModal';
@@ -84,7 +84,14 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
 
   const [detailPonto, setDetailPonto] = useState<PontoEstudo | null>(null);
+  const [detailInitialTab, setDetailInitialTab] = useState<DetailDrawerTab>('resumo');
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+
+  const handleOpenDetailDrawer = useCallback((ponto: PontoEstudo, tab: DetailDrawerTab = 'resumo') => {
+    setDetailPonto(ponto);
+    setDetailInitialTab(tab);
+    setIsDetailModalOpen(true);
+  }, []);
 
   // Split Ponto Modal States
   const [isSplitModalOpen, setIsSplitModalOpen] = useState(false);
@@ -500,6 +507,24 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const activeCronogramaObj = useMemo(() => {
     return state.cronogramas.find(c => c.id === state.activeCronogramaId);
   }, [state.cronogramas, state.activeCronogramaId]);
+
+  // Revision badge count for MobileBottomNav
+  const mobileRevisionCount = useMemo(() => {
+    const hoje = hojeStr();
+    const spacedDue = activeSchedulePoints.reduce((acc, p) => {
+      const pendentes = (p.revisoesEspacadas || []).filter(
+        r => !r.concluida && r.dataPrevista && r.dataPrevista <= hoje
+      ).length;
+      return acc + pendentes;
+    }, 0);
+    if (spacedDue > 0) return spacedDue;
+    return activeSchedulePoints.filter(p => {
+      if (!p.lido) return false;
+      const difAuto = calcularDificuldadeAutomatica(p);
+      const pct = calcularPercentualAcerto(p);
+      return difAuto === 'dificil' || (difAuto === 'medio' && pct !== null);
+    }).length;
+  }, [activeSchedulePoints]);
 
   // Point Operations
   const handleUpdatePonto = useCallback((id: string, updated: Partial<PontoEstudo>) => {
@@ -1443,7 +1468,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
 
   return (
     <div className="min-h-screen bg-[#f7f7f5] text-zinc-900 flex font-sans selection:bg-zinc-900 selection:text-white">
-      {/* Notion-style Left Sidebar Navigation */}
+      {/* Streamlined Left Navigation Sidebar */}
       <SidebarNav
         state={state}
         activeTab={state.ui.activeTab}
@@ -1455,33 +1480,38 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
         onOpenCronogramaManager={() => setIsCronogramaManagerOpen(true)}
-        onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
         onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
-        onResetToInitial={handleResetToInitial}
         onOpenReorganize={() => setIsReorganizeModalOpen(true)}
+        onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
+        onOpenBulkEditModal={() => {
+          setBulkEditInitialSelection([]);
+          setIsBulkEditModalOpen(true);
+        }}
+        onOpenImport={() => {
+          setImportTargetEdital(null);
+          setIsImportModalOpen(true);
+        }}
+        onOpenExport={() => setIsExportModalOpen(true)}
+        onResetToInitial={handleResetToInitial}
         isTimerRunning={activeTimer.isRunning}
         timerSecondsElapsed={activeTimer.secondsElapsed}
         activeTimerMateria={activeTimer.materia}
       />
 
       {/* Main Column beside Sidebar */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
+      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
+        {/* Top Bar + Unified Today & Progress Strip */}
         <Header
           state={state}
           activeTab={state.ui.activeTab}
           theme={theme}
           onThemeChange={setTheme}
-          onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
-          onExport={() => setIsExportModalOpen(true)}
-          onOpenImport={() => {
-            setImportTargetEdital(null);
-            setIsImportModalOpen(true);
-          }}
-          onOpenCronogramaManager={() => setIsCronogramaManagerOpen(true)}
-          onSelectCronograma={handleSelectCronograma}
-          onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
+          materias={materias}
+          selectedMateria={selectedMateria}
+          onSelectMateria={setSelectedMateria}
           onUpdatePonto={handleUpdatePonto}
+          onStartFocus={handleStartFocus}
+          onOpenDetail={(p) => handleOpenDetailDrawer(p, 'resumo')}
           isSaving={isSaving}
           hasUnsavedChanges={hasUnsavedChanges}
           lastSavedAt={lastSavedAt}
@@ -1491,151 +1521,140 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
         />
 
-        {/* Main Content Area */}
-        <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 ${
+        {/* Main Content Area (Single clean column — no double sidebar squeeze) */}
+        <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 ${
           state.ui.activeTab === 'organizacao_semanal'
             ? 'max-w-none'
-            : 'max-w-7xl 2xl:max-w-[1680px]'
+            : 'max-w-6xl'
         }`}>
           {/* TAB 1: Pontos de Estudo (Cronograma) */}
           {state.ui.activeTab === 'pontos' && (
-            <div className={`flex flex-col ${state.ui.view === 'calendario' ? '' : 'lg:flex-row'} items-start gap-6`}>
-              {/* Left Column: Progresso, Por Matéria & Navegar (displayed when in weekly or subject view) */}
-              {state.ui.view !== 'calendario' && (
-                <SidebarProgresso
-                  pontos={activeSchedulePoints}
-                  materias={materias}
+            <div className="w-full">
+              <FilterBar
+                search={search}
+                onSearchChange={setSearch}
+                selectedMateria={selectedMateria}
+                onMateriaChange={setSelectedMateria}
+                materias={materias}
+                materiasCores={state.materiasCores}
+                materiasCounts={materiasCounts}
+                cronogramas={state.cronogramas}
+                activeCronogramaId={state.activeCronogramaId}
+                onCronogramaChange={handleSelectCronograma}
+                onOpenCronogramaManager={() => setIsCronogramaManagerOpen(true)}
+                tipoEstudoFilter={tipoEstudoFilter}
+                onTipoEstudoFilterChange={setTipoEstudoFilter}
+                tipoEstudoCounts={tipoEstudoCounts}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+                diffFilter={diffFilter}
+                onDiffFilterChange={setDiffFilter}
+                viewMode={state.ui.view}
+                onViewModeChange={(v) => setState(prev => ({ ...prev, ui: { ...prev.ui, view: v } }))}
+                onNovoPonto={() => {
+                  setEditingPonto(null);
+                  setInitialDateForNewPonto(undefined);
+                  setInitialMateriaForNewPonto(selectedMateria !== 'todas' ? selectedMateria : undefined);
+                  setIsPontoModalOpen(true);
+                }}
+                totalFiltrados={filteredPontos.length}
+                totalGeral={activeSchedulePoints.length}
+                onClearDates={handleClearDates}
+                onOpenReorganize={() => setIsReorganizeModalOpen(true)}
+                onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
+                onOpenBulkEditModal={() => {
+                  setBulkEditInitialSelection([]);
+                  setIsBulkEditModalOpen(true);
+                }}
+                onOpenImport={() => {
+                  setImportTargetEdital(null);
+                  setIsImportModalOpen(true);
+                }}
+                onOpenExport={() => setIsExportModalOpen(true)}
+              />
+
+              {/* View 1: Semanal */}
+              {state.ui.view === 'semanal' && (
+                <WeeklyListView
+                  pontos={filteredPontos}
+                  allPontos={activeSchedulePoints}
                   materiasCores={state.materiasCores}
-                  selectedMateria={selectedMateria}
-                  onSelectMateria={setSelectedMateria}
-                  onViewModeChange={(v) => setState(prev => ({ ...prev, ui: { ...prev.ui, view: v } }))}
+                  onUpdatePonto={handleUpdatePonto}
+                  onDeletePonto={handleDeletePonto}
+                  onEditPonto={(p) => {
+                    setEditingPonto(p);
+                    setIsPontoModalOpen(true);
+                  }}
+                  onOpenDetail={handleOpenDetailDrawer}
+                  onDuplicatePonto={handleDuplicatePonto}
+                  onSplitPonto={(p) => {
+                    setSplittingPonto(p);
+                    setIsSplitModalOpen(true);
+                  }}
+                  onNovoPonto={() => {
+                    setEditingPonto(null);
+                    setIsPontoModalOpen(true);
+                  }}
+                  onStartFocus={handleStartFocus}
                 />
               )}
 
-              {/* Right Column / Full Width: Filter Bar & Dynamic View */}
-              <div className="flex-1 min-w-0 w-full">
-                <FilterBar
-                  search={search}
-                  onSearchChange={setSearch}
-                  selectedMateria={selectedMateria}
-                  onMateriaChange={setSelectedMateria}
-                  materias={materias}
+              {/* View 2: Calendário */}
+              {state.ui.view === 'calendario' && (
+                <CalendarView
+                  pontos={filteredPontos}
+                  allPontos={activeSchedulePoints}
                   materiasCores={state.materiasCores}
-                  materiasCounts={materiasCounts}
-                  cronogramas={state.cronogramas}
-                  activeCronogramaId={state.activeCronogramaId}
-                  onCronogramaChange={handleSelectCronograma}
-                  onOpenCronogramaManager={() => setIsCronogramaManagerOpen(true)}
-                  tipoEstudoFilter={tipoEstudoFilter}
-                  onTipoEstudoFilterChange={setTipoEstudoFilter}
-                  tipoEstudoCounts={tipoEstudoCounts}
-                  statusFilter={statusFilter}
-                  onStatusFilterChange={setStatusFilter}
-                  diffFilter={diffFilter}
-                  onDiffFilterChange={setDiffFilter}
-                  viewMode={state.ui.view}
-                  onViewModeChange={(v) => setState(prev => ({ ...prev, ui: { ...prev.ui, view: v } }))}
-                  onNovoPonto={() => {
+                  onSelectPonto={(p) => handleOpenDetailDrawer(p, 'resumo')}
+                  onMovePontoDate={handleMovePontoDate}
+                  onNovoPontoNaData={(dateStr) => {
                     setEditingPonto(null);
-                    setInitialDateForNewPonto(undefined);
-                    setInitialMateriaForNewPonto(selectedMateria !== 'todas' ? selectedMateria : undefined);
+                    setInitialDateForNewPonto(dateStr);
                     setIsPontoModalOpen(true);
                   }}
-                  totalFiltrados={filteredPontos.length}
-                  totalGeral={activeSchedulePoints.length}
-                  onClearDates={handleClearDates}
-                  onOpenReorganize={() => setIsReorganizeModalOpen(true)}
-                  onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
-                  onOpenBulkEditModal={() => {
-                    setBulkEditInitialSelection([]);
+                  onUpdatePonto={handleUpdatePonto}
+                  onBatchUpdatePontos={handleBatchUpdatePontos}
+                  onOpenBulkEditModal={(ids) => {
+                    setBulkEditInitialSelection(ids || []);
                     setIsBulkEditModalOpen(true);
                   }}
+                  cronogramas={state.cronogramas}
+                  editais={state.editais}
+                  activeCronogramaId={state.activeCronogramaId}
+                  onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
+                  onStartFocus={handleStartFocus}
                 />
+              )}
 
-                {/* View 1: Semanal (Accordion cards matching screenshot) */}
-                {state.ui.view === 'semanal' && (
-                  <WeeklyListView
-                    pontos={filteredPontos}
-                    allPontos={activeSchedulePoints}
-                    materiasCores={state.materiasCores}
-                    onUpdatePonto={handleUpdatePonto}
-                    onDeletePonto={handleDeletePonto}
-                    onEditPonto={(p) => {
-                      setEditingPonto(p);
-                      setIsPontoModalOpen(true);
-                    }}
-                    onDuplicatePonto={handleDuplicatePonto}
-                    onSplitPonto={(p) => {
-                      setSplittingPonto(p);
-                      setIsSplitModalOpen(true);
-                    }}
-                    onNovoPonto={() => {
-                      setEditingPonto(null);
-                      setIsPontoModalOpen(true);
-                    }}
-                    onStartFocus={handleStartFocus}
-                  />
-                )}
-
-                {/* View 2: Calendário Contínuo */}
-                {state.ui.view === 'calendario' && (
-                  <CalendarView
-                    pontos={filteredPontos}
-                    allPontos={activeSchedulePoints}
-                    materiasCores={state.materiasCores}
-                    onSelectPonto={(p) => {
-                      setDetailPonto(p);
-                      setIsDetailModalOpen(true);
-                    }}
-                    onMovePontoDate={handleMovePontoDate}
-                    onNovoPontoNaData={(dateStr) => {
-                      setEditingPonto(null);
-                      setInitialDateForNewPonto(dateStr);
-                      setIsPontoModalOpen(true);
-                    }}
-                    onUpdatePonto={handleUpdatePonto}
-                    onBatchUpdatePontos={handleBatchUpdatePontos}
-                    onOpenBulkEditModal={(ids) => {
-                      setBulkEditInitialSelection(ids || []);
-                      setIsBulkEditModalOpen(true);
-                    }}
-                    cronogramas={state.cronogramas}
-                    editais={state.editais}
-                    activeCronogramaId={state.activeCronogramaId}
-                    onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
-                    onStartFocus={handleStartFocus}
-                  />
-                )}
-
-                {/* View 3: Agrupado por Matéria */}
-                {state.ui.view === 'materias' && (
-                  <SubjectGroupView
-                    pontos={filteredPontos}
-                    materiasCores={state.materiasCores}
-                    onUpdatePonto={handleUpdatePonto}
-                    onDeletePonto={handleDeletePonto}
-                    onEditPonto={(p) => {
-                      setEditingPonto(p);
-                      setIsPontoModalOpen(true);
-                    }}
-                    onDuplicatePonto={handleDuplicatePonto}
-                    onSplitPonto={(p) => {
-                      setSplittingPonto(p);
-                      setIsSplitModalOpen(true);
-                    }}
-                    onNovoPontoNaMateria={(mat) => {
-                      setEditingPonto(null);
-                      setInitialMateriaForNewPonto(mat);
-                      setIsPontoModalOpen(true);
-                    }}
-                    onMovePonto={handleMovePonto}
-                    onStartFocus={handleStartFocus}
-                    materiaOrder={state.materiaOrder}
-                    onUpdateMateriaOrder={(newOrder) => setState(prev => ({ ...prev, materiaOrder: newOrder }))}
-                    onReorderPontos={handleReorderPontos}
-                  />
-                )}
-              </div>
+              {/* View 3: Agrupado por Matéria */}
+              {state.ui.view === 'materias' && (
+                <SubjectGroupView
+                  pontos={filteredPontos}
+                  materiasCores={state.materiasCores}
+                  onUpdatePonto={handleUpdatePonto}
+                  onDeletePonto={handleDeletePonto}
+                  onEditPonto={(p) => {
+                    setEditingPonto(p);
+                    setIsPontoModalOpen(true);
+                  }}
+                  onOpenDetail={handleOpenDetailDrawer}
+                  onDuplicatePonto={handleDuplicatePonto}
+                  onSplitPonto={(p) => {
+                    setSplittingPonto(p);
+                    setIsSplitModalOpen(true);
+                  }}
+                  onNovoPontoNaMateria={(mat) => {
+                    setEditingPonto(null);
+                    setInitialMateriaForNewPonto(mat);
+                    setIsPontoModalOpen(true);
+                  }}
+                  onMovePonto={handleMovePonto}
+                  onStartFocus={handleStartFocus}
+                  materiaOrder={state.materiaOrder}
+                  onUpdateMateriaOrder={(newOrder) => setState(prev => ({ ...prev, materiaOrder: newOrder }))}
+                  onReorderPontos={handleReorderPontos}
+                />
+              )}
             </div>
           )}
 
@@ -1730,30 +1749,23 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
         </main>
 
-        {/* Clean Notion Footer */}
-        <footer className="mt-auto border-t border-zinc-200/80 bg-white py-4 px-4 sm:px-6 text-xs text-zinc-500">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span>
-              Cronograma Inteligente • Cronograma por Edital, Doutrina, Lei Seca & Jurisprudência
-            </span>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setIsExportModalOpen(true)}
-                className="text-zinc-900 hover:underline font-semibold cursor-pointer"
-              >
-                Exportar (MD / JSON)
-              </button>
-              <span>•</span>
-              <button
-                onClick={() => setIsImportModalOpen(true)}
-                className="text-zinc-600 hover:text-zinc-900 cursor-pointer"
-              >
-                Importar Cronograma
-              </button>
-            </div>
+        {/* Minimal Desktop Footer */}
+        <footer className="hidden md:block mt-auto border-t border-zinc-200/70 py-3.5 px-6 text-xs text-zinc-400">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <span>Estante de Estudos</span>
+            <span>Doutrina · Lei Seca · Jurisprudência</span>
           </div>
         </footer>
       </div>
+
+      {/* Mobile Thumb-Friendly Bottom Navigation */}
+      <MobileBottomNav
+        activeTab={state.ui.activeTab}
+        onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+        onOpenMenu={() => setIsMobileSidebarOpen(true)}
+        isTimerRunning={activeTimer.isRunning}
+        revisionCount={mobileRevisionCount}
+      />
 
       {/* Modals */}
       <EditalSmartImportModal
@@ -1833,6 +1845,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         }}
         ponto={detailPonto ? (state.pontos.find(p => p.id === detailPonto.id) || detailPonto) : null}
         materiaCor={detailPonto ? (state.materiasCores[detailPonto.materia] || '#18181B') : '#18181B'}
+        initialTab={detailInitialTab}
         onUpdatePonto={handleUpdatePonto}
         onDeletePonto={handleDeletePonto}
         onEditPonto={(p) => {

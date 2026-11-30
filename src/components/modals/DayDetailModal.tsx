@@ -1,36 +1,28 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { PontoEstudo, TipoEstudo } from '../../types';
-import { 
-  MESES_PT, 
+import {
+  MESES_PT,
   DIAS_SEMANA_COMPLETO,
-  formatarDataBr, 
-  hojeStr, 
+  hojeStr,
   addDays,
   getTipoEstudoConfig,
   calcularPercentualAcerto,
   calcularDificuldadeAutomatica,
   getDificuldadeInfo
 } from '../../utils/helpers';
-import { 
-  X, 
-  Calendar as CalIcon, 
-  ChevronLeft, 
-  ChevronRight, 
-  Plus, 
-  Check, 
-  CheckCheck,
-  Scale, 
-  Landmark, 
-  BookOpen, 
-  Play, 
-  Layers, 
-  ExternalLink,
+import {
+  X,
+  Calendar as CalIcon,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Check,
+  Scale,
+  Landmark,
+  BookOpen,
+  Play,
   ChevronDown,
-  CalendarDays,
-  Clock,
-  SquareCheck,
-  CheckCircle2,
-  FileText
+  SquareCheck
 } from 'lucide-react';
 
 interface DayDetailModalProps {
@@ -78,12 +70,10 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const [activeFilter, setActiveFilter] = useState<TipoEstudo | 'todos'>(initialCategoryFilter);
   const [openTypeDropdownId, setOpenTypeDropdownId] = useState<string | null>(null);
 
-  // Sync initial category filter if prop changes
   useEffect(() => {
     setActiveFilter(initialCategoryFilter);
   }, [initialCategoryFilter, dateStr]);
 
-  // Keyboard navigation: Left/Right to navigate days, Escape to close
   useEffect(() => {
     if (!isOpen) return;
 
@@ -101,31 +91,30 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, dateStr, onDateChange, onClose]);
 
-  // Points scheduled for this specific date
   const dayPoints = useMemo(() => {
-    return (pontos || []).filter(p => {
-      const scheduleDates = p.datas && p.datas.length > 0 ? p.datas : [p.data];
-      return scheduleDates.includes(dateStr);
-    }).sort((a, b) => {
-      const oA = typeof a.ordem === 'number' ? a.ordem : 999999;
-      const oB = typeof b.ordem === 'number' ? b.ordem : 999999;
-      if (oA !== oB) return oA - oB;
-      return (a.createdAt || 0) - (b.createdAt || 0);
-    });
+    return (pontos || [])
+      .filter((p) => {
+        const scheduleDates = p.datas && p.datas.length > 0 ? p.datas : [p.data];
+        return scheduleDates.includes(dateStr);
+      })
+      .sort((a, b) => {
+        const oA = typeof a.ordem === 'number' ? a.ordem : 999999;
+        const oB = typeof b.ordem === 'number' ? b.ordem : 999999;
+        if (oA !== oB) return oA - oB;
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
   }, [pontos, dateStr]);
 
-  // Exams for this day
   const examsOnThisDay = useMemo(() => {
-    return (examEvents || []).filter(ev => ev.date === dateStr);
+    return (examEvents || []).filter((ev) => ev.date === dateStr);
   }, [examEvents, dateStr]);
 
-  // Grouped points
   const groupedPoints = useMemo(() => {
     const leiSeca: PontoEstudo[] = [];
     const jurisprudencia: PontoEstudo[] = [];
     const doutrina: PontoEstudo[] = [];
 
-    dayPoints.forEach(p => {
+    dayPoints.forEach((p) => {
       const tipo = p.tipoEstudo || 'doutrina';
       if (tipo === 'lei_seca') leiSeca.push(p);
       else if (tipo === 'jurisprudencia') jurisprudencia.push(p);
@@ -133,18 +122,17 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     });
 
     return {
+      doutrina,
       lei_seca: leiSeca,
-      jurisprudencia: jurisprudencia,
-      doutrina: doutrina
+      jurisprudencia
     };
   }, [dayPoints]);
 
-  // Statistics for this day
   const stats = useMemo(() => {
     const total = dayPoints.length;
-    const lidos = dayPoints.filter(p => p.lido).length;
-    const questoes = dayPoints.filter(p => p.qFeitas).length;
-    const totalmenteConcluidos = dayPoints.filter(p => p.lido && p.qFeitas).length;
+    const lidos = dayPoints.filter((p) => p.lido).length;
+    const questoes = dayPoints.filter((p) => p.qFeitas).length;
+    const totalmenteConcluidos = dayPoints.filter((p) => p.lido && p.qFeitas).length;
     const pct = total > 0 ? Math.round((totalmenteConcluidos / total) * 100) : 0;
     const allLidos = total > 0 && lidos === total;
     const allQuestoes = total > 0 && questoes === total;
@@ -160,9 +148,8 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     };
   }, [dayPoints]);
 
-  // Format date header: "Terça-feira, 10 de Novembro de 2026"
   const formattedDateTitle = useMemo(() => {
-    if (!dateStr) return '';
+    if (!dateStr) return { dayOfWeek: '', fullDateStr: '', dayNum: 0 };
     const [y, m, d] = dateStr.split('-');
     const year = parseInt(y, 10);
     const month = parseInt(m, 10);
@@ -180,26 +167,25 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const isToday = dateStr === hoje;
   const hasExam = examsOnThisDay.length > 0;
 
-  // Batch toggle handlers for the day
   const handleToggleAllLidos = () => {
     if (dayPoints.length === 0) return;
     const targetState = !stats.allLidos;
-    const ids = dayPoints.map(p => p.id);
+    const ids = dayPoints.map((p) => p.id);
     if (onBatchUpdatePontos) {
       onBatchUpdatePontos(ids, { lido: targetState });
     } else if (onUpdatePonto) {
-      ids.forEach(id => onUpdatePonto(id, { lido: targetState }));
+      ids.forEach((id) => onUpdatePonto(id, { lido: targetState }));
     }
   };
 
   const handleToggleAllQuestoes = () => {
     if (dayPoints.length === 0) return;
     const targetState = !stats.allQuestoes;
-    const ids = dayPoints.map(p => p.id);
+    const ids = dayPoints.map((p) => p.id);
     if (onBatchUpdatePontos) {
       onBatchUpdatePontos(ids, { qFeitas: targetState });
     } else if (onUpdatePonto) {
-      ids.forEach(id => onUpdatePonto(id, { qFeitas: targetState }));
+      ids.forEach((id) => onUpdatePonto(id, { qFeitas: targetState }));
     }
   };
 
@@ -212,52 +198,87 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
 
   if (!isOpen) return null;
 
+  const categories: Array<{
+    key: TipoEstudo;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    iconClass: string;
+    items: PontoEstudo[];
+  }> = [
+    {
+      key: 'doutrina',
+      label: 'Doutrina',
+      icon: BookOpen,
+      iconClass: 'text-[#EA580C]',
+      items: groupedPoints.doutrina
+    },
+    {
+      key: 'lei_seca',
+      label: 'Lei Seca',
+      icon: Scale,
+      iconClass: 'text-amber-700',
+      items: groupedPoints.lei_seca
+    },
+    {
+      key: 'jurisprudencia',
+      label: 'Jurisprudência',
+      icon: Landmark,
+      iconClass: 'text-[#8C1C2C]',
+      items: groupedPoints.jurisprudencia
+    }
+  ];
+
+  const visibleCategories = categories.filter(
+    (c) => (activeFilter === 'todos' || activeFilter === c.key) && c.items.length > 0
+  );
+
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs overflow-y-auto"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40 backdrop-blur-[1px] overflow-y-auto"
       onClick={onClose}
     >
-      <div 
-        className="bg-white border border-zinc-200 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] animate-in fade-in zoom-in-95 duration-150"
-        onClick={(e) => e.stopPropagation()}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={formattedDateTitle.fullDateStr}
+        className="bg-white border border-zinc-200 rounded-xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[88vh] animate-in fade-in zoom-in-95 duration-150"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpenTypeDropdownId(null);
+        }}
       >
-        {/* Modal Top Header with Date & Day Navigation */}
-        <div className="px-5 py-4 bg-zinc-900 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center font-bold text-white shrink-0 border border-white/15">
-              <CalIcon className="w-5 h-5 text-zinc-100" />
+        {/* Clean Light/Theme-Aware Header */}
+        <div className="px-5 py-4 bg-zinc-50/70 border-b border-zinc-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <span className="font-medium text-zinc-600">{formattedDateTitle.dayOfWeek}</span>
+              {isToday && (
+                <>
+                  <span className="text-zinc-300" aria-hidden="true">·</span>
+                  <span className="font-semibold text-[#8C1C2C]">Hoje</span>
+                </>
+              )}
+              {hasExam && (
+                <>
+                  <span className="text-zinc-300" aria-hidden="true">·</span>
+                  <span className="font-semibold text-rose-700">Dia de prova</span>
+                </>
+              )}
             </div>
-            
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs uppercase font-mono tracking-wider text-zinc-400 font-semibold">
-                  {formattedDateTitle.dayOfWeek}
-                </span>
-                {isToday && (
-                  <span className="text-[10px] font-sans font-extrabold uppercase tracking-wider bg-emerald-500 text-white px-2 py-0.5 rounded-full shadow-2xs">
-                    Hoje
-                  </span>
-                )}
-                {hasExam && (
-                  <span className="text-[10px] font-sans font-extrabold uppercase tracking-wider bg-rose-600 text-white px-2 py-0.5 rounded-full shadow-2xs animate-pulse">
-                    🏆 Dia de Prova
-                  </span>
-                )}
-              </div>
-              <h2 className="font-sans font-extrabold text-lg sm:text-xl text-white truncate tracking-tight">
-                {formattedDateTitle.fullDateStr}
-              </h2>
-            </div>
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-zinc-900 leading-snug tracking-tight truncate mt-0.5">
+              {formattedDateTitle.fullDateStr}
+            </h2>
           </div>
 
-          {/* Quick Date Stepper (< Ontem | Hoje | Amanhã >) */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center bg-white/10 rounded-lg p-0.5 border border-white/15">
+          {/* Day Stepper + Close */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center bg-zinc-200/70 rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => onDateChange(addDays(dateStr, -1))}
-                className="p-1.5 hover:bg-white/15 text-zinc-300 hover:text-white rounded-md transition-colors cursor-pointer"
-                title="Dia anterior (← teclado)"
+                className="p-1.5 hover:bg-white text-zinc-600 hover:text-zinc-900 rounded-md transition-colors cursor-pointer"
+                title="Dia anterior (←)"
+                aria-label="Dia anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -265,12 +286,11 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => onDateChange(hoje)}
-                className={`text-xs px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                  isToday 
-                    ? 'bg-white text-zinc-900 font-bold shadow-2xs' 
-                    : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                className={`text-xs px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  isToday
+                    ? 'bg-white text-zinc-900 shadow-2xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
-                title="Pular para a data de hoje"
               >
                 Hoje
               </button>
@@ -278,8 +298,9 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => onDateChange(addDays(dateStr, 1))}
-                className="p-1.5 hover:bg-white/15 text-zinc-300 hover:text-white rounded-md transition-colors cursor-pointer"
-                title="Próximo dia (→ teclado)"
+                className="p-1.5 hover:bg-white text-zinc-600 hover:text-zinc-900 rounded-md transition-colors cursor-pointer"
+                title="Próximo dia (→)"
+                aria-label="Próximo dia"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -288,316 +309,224 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer ml-1"
-              title="Fechar (ESC)"
+              className="p-1.5 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200/70 rounded-lg transition-colors cursor-pointer"
+              title="Fechar (Esc)"
+              aria-label="Fechar"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Exam Alert Banner if any */}
+        {/* Exam Notice Strip */}
         {examsOnThisDay.length > 0 && (
-          <div className="bg-rose-50 border-b border-rose-200 px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="text-base">🏆</span>
-              <div>
-                <span className="text-xs font-bold text-rose-950 uppercase tracking-wide">
-                  Prova Oficial Agendada:
-                </span>{' '}
-                <span className="text-xs font-semibold text-rose-900">
-                  {examsOnThisDay.map(e => e.title).join(', ')}
-                </span>
-              </div>
+          <div className="bg-rose-50/70 border-b border-rose-200/80 px-5 py-2.5 flex items-center justify-between gap-3 shrink-0 text-xs">
+            <div className="min-w-0 text-rose-900">
+              <span className="font-semibold">Prova agendada: </span>
+              <span className="truncate">{examsOnThisDay.map((e) => e.title).join(', ')}</span>
             </div>
             {onOpenExamDateModal && (
               <button
                 type="button"
                 onClick={onOpenExamDateModal}
-                className="text-xs font-bold text-rose-800 hover:text-rose-950 underline cursor-pointer"
+                className="font-semibold text-rose-800 hover:text-rose-950 hover:underline cursor-pointer shrink-0 whitespace-nowrap"
               >
-                Ver / Editar Prova
+                Editar data
               </button>
             )}
           </div>
         )}
 
-        {/* Daily Summary & Progress Bar */}
-        <div className="bg-zinc-50 border-b border-zinc-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-extrabold font-mono text-zinc-900">
-                {stats.total}
+        {/* Unified Progress, Segmented Filter & Actions Toolbar */}
+        <div className="px-5 py-3 bg-white border-b border-zinc-200 space-y-3 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            {/* Compact Tabular Summary */}
+            <div className="flex items-center flex-wrap gap-2.5 text-xs text-zinc-500">
+              <span className="font-mono font-semibold text-zinc-900 tabular-nums">
+                {stats.total} {stats.total === 1 ? 'tópico' : 'tópicos'}
               </span>
-              <span className="text-xs text-zinc-500 font-medium">
-                {stats.total === 1 ? 'tópico programado' : 'tópicos programados'}
-              </span>
+
+              {stats.total > 0 && (
+                <>
+                  <span className="text-zinc-300" aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {stats.totalmenteConcluidos}/{stats.total} ({stats.pct}%)
+                  </span>
+                  <div className="w-20 h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#15803d] rounded-full transition-all duration-300"
+                      style={{ width: `${stats.pct}%` }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
-            {stats.total > 0 && (
-              <div className="h-4 w-px bg-zinc-300 hidden sm:block" />
-            )}
+            {/* Clean Action Buttons */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {stats.total > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleAllLidos}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                      stats.allLidos
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{stats.allLidos ? 'Leituras feitas' : 'Concluir leituras'}</span>
+                  </button>
 
-            {stats.total > 0 && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-zinc-600 font-medium">Conclusão:</span>
-                <span className="font-bold text-zinc-900">
-                  {stats.totalmenteConcluidos}/{stats.total} ({stats.pct}%)
-                </span>
-                <div className="w-20 h-2 bg-zinc-200 rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
-                    style={{ width: `${stats.pct}%` }}
-                  />
-                </div>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={handleToggleAllQuestoes}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                      stats.allQuestoes
+                        ? 'bg-zinc-100 border-zinc-300 text-zinc-900 font-semibold'
+                        : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900'
+                    }`}
+                  >
+                    <SquareCheck className="w-3.5 h-3.5" />
+                    <span>{stats.allQuestoes ? 'Questões feitas' : 'Concluir questões'}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onNovoPontoNaData(dateStr)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-black text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Novo ponto</span>
+              </button>
+            </div>
           </div>
 
-          {/* Quick Actions for this Day */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {stats.total > 0 && (
-              <>
+          {/* Clean Segmented Type Filter (matching FilterBar style) */}
+          {stats.total > 0 && (
+            <div className="inline-flex items-center p-0.5 bg-zinc-100 rounded-lg overflow-x-auto no-scrollbar max-w-full">
+              {(
+                [
+                  { id: 'todos', label: 'Todos', count: stats.total },
+                  { id: 'doutrina', label: 'Doutrina', count: groupedPoints.doutrina.length },
+                  { id: 'lei_seca', label: 'Lei Seca', count: groupedPoints.lei_seca.length },
+                  {
+                    id: 'jurisprudencia',
+                    label: 'Jurisprudência',
+                    count: groupedPoints.jurisprudencia.length
+                  }
+                ] as Array<{ id: TipoEstudo | 'todos'; label: string; count: number }>
+              ).map((tab) => (
                 <button
+                  key={tab.id}
                   type="button"
-                  onClick={handleToggleAllLidos}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    stats.allLidos
-                      ? 'bg-emerald-100 border-emerald-300 text-emerald-900 hover:bg-emerald-200'
-                      : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                  onClick={() => setActiveFilter(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeFilter === tab.id
+                      ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                      : 'text-zinc-600 hover:text-zinc-900'
                   }`}
-                  title={stats.allLidos ? "Desmarcar leitura de todos os tópicos deste dia" : "Marcar leitura de todos os tópicos deste dia como concluída"}
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{stats.allLidos ? 'Leituras Concluídas' : 'Concluir Leituras'}</span>
+                  <span>{tab.label}</span>
+                  <span className="ml-1 font-mono text-[10px] text-zinc-400 tabular-nums">
+                    {tab.count}
+                  </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={handleToggleAllQuestoes}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    stats.allQuestoes
-                      ? 'bg-blue-100 border-blue-300 text-blue-900 hover:bg-blue-200'
-                      : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
-                  }`}
-                  title={stats.allQuestoes ? "Desmarcar questões de todos os tópicos deste dia" : "Marcar questões de todos os tópicos deste dia como concluídas"}
-                >
-                  <SquareCheck className="w-3.5 h-3.5" />
-                  <span>{stats.allQuestoes ? 'Questões Concluídas' : 'Concluir Questões'}</span>
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onNovoPontoNaData(dateStr)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg shadow-2xs transition-colors cursor-pointer ml-auto sm:ml-0"
-              title="Adicionar novo tópico para estudar nesta data"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Novo Tópico</span>
-            </button>
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Category Filter Tabs: Todos, Lei Seca, Jurisprudência, Doutrina */}
-        {stats.total > 0 && (
-          <div className="px-5 py-2.5 bg-white border-b border-zinc-150 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveFilter('todos')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                activeFilter === 'todos'
-                  ? 'bg-zinc-900 text-white shadow-2xs'
-                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Todos os Tipos</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeFilter === 'todos' ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-200 text-zinc-700'
-              }`}>
-                {stats.total}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveFilter('lei_seca')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                activeFilter === 'lei_seca'
-                  ? 'bg-amber-600 text-white shadow-2xs'
-                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200/70'
-              }`}
-            >
-              <Scale className="w-3.5 h-3.5 text-current" />
-              <span>Lei Seca</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeFilter === 'lei_seca' ? 'bg-amber-700 text-white' : 'bg-amber-200/70 text-amber-900'
-              }`}>
-                {groupedPoints.lei_seca.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveFilter('jurisprudencia')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                activeFilter === 'jurisprudencia'
-                  ? 'bg-[#8C1C2C] text-white shadow-2xs'
-                  : 'bg-rose-50 text-rose-950 hover:bg-rose-100 border border-rose-200/70'
-              }`}
-            >
-              <Landmark className="w-3.5 h-3.5 text-current" />
-              <span>Jurisprudência</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeFilter === 'jurisprudencia' ? 'bg-rose-900 text-white' : 'bg-rose-200/70 text-rose-950'
-              }`}>
-                {groupedPoints.jurisprudencia.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveFilter('doutrina')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                activeFilter === 'doutrina'
-                  ? 'bg-orange-600 text-white shadow-2xs'
-                  : 'bg-orange-50 text-orange-950 hover:bg-orange-100 border border-orange-200/70'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5 text-current" />
-              <span>Doutrina</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeFilter === 'doutrina' ? 'bg-orange-700 text-white' : 'bg-orange-200/70 text-orange-950'
-              }`}>
-                {groupedPoints.doutrina.length}
-              </span>
-            </button>
-          </div>
-        )}
-
-        {/* Modal Scrollable Body: Grouped Cards */}
-        <div className="p-5 overflow-y-auto space-y-6 flex-1">
+        {/* Scrollable Body: Single-Elevation Flat Grouped Lists */}
+        <div className="p-5 overflow-y-auto space-y-4 flex-1 bg-[#f7f7f5]">
           {stats.total === 0 ? (
-            <div className="py-16 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-zinc-100 text-zinc-400 flex items-center justify-center mx-auto border border-zinc-200">
-                <CalIcon className="w-7 h-7" />
+            <div className="bg-white border border-zinc-200 rounded-xl py-12 px-6 text-center space-y-3">
+              <div className="w-10 h-10 rounded-lg bg-zinc-100 text-zinc-500 flex items-center justify-center mx-auto">
+                <CalIcon className="w-5 h-5" />
               </div>
-              <h3 className="font-sans font-bold text-base text-zinc-800">
+              <h3 className="font-serif font-bold text-base text-zinc-900">
                 Nenhum tópico programado para este dia
               </h3>
               <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-                Aproveite para descansar, fazer revisões acumuladas ou agendar novos conteúdos de Lei Seca, Jurisprudência ou Doutrina.
+                Aproveite para revisar pontos pendentes ou adicione novos conteúdos para esta data.
               </p>
               <button
                 type="button"
                 onClick={() => onNovoPontoNaData(dateStr)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-white rounded-xl shadow-2xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-zinc-900 hover:bg-black text-white rounded-lg transition-colors cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>Adicionar Tópico neste Dia</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar tópico</span>
+              </button>
+            </div>
+          ) : visibleCategories.length === 0 ? (
+            <div className="bg-white border border-zinc-200 rounded-xl py-10 px-6 text-center space-y-2">
+              <p className="text-sm text-zinc-600">
+                Nenhum tópico deste tipo agendado para este dia.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('todos')}
+                className="text-xs font-semibold text-zinc-800 hover:underline cursor-pointer"
+              >
+                Ver todos os tipos
               </button>
             </div>
           ) : (
-            <>
-              {/* Category 1: Lei Seca */}
-              {(activeFilter === 'todos' || activeFilter === 'lei_seca') && groupedPoints.lei_seca.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-amber-200/80">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md bg-amber-100 text-amber-800 flex items-center justify-center border border-amber-200">
-                        <Scale className="w-3.5 h-3.5" />
-                      </div>
-                      <h3 className="font-sans font-bold text-sm text-zinc-900 uppercase tracking-wide">
-                        Lei Seca
-                      </h3>
-                      <span className="text-xs font-mono font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full border border-amber-200">
-                        {groupedPoints.lei_seca.length} {groupedPoints.lei_seca.length === 1 ? 'item' : 'itens'}
+            visibleCategories.map((group) => {
+              const GroupIcon = group.icon;
+              const doneCount = group.items.filter((p) => p.lido && p.qFeitas).length;
+
+              return (
+                <section
+                  key={group.key}
+                  className="bg-white border border-zinc-200 rounded-xl overflow-hidden"
+                >
+                  {/* Group Header */}
+                  <div className="px-4 py-2.5 bg-zinc-50/70 border-b border-zinc-200/70 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <GroupIcon className={`w-3.5 h-3.5 ${group.iconClass}`} />
+                      <h3 className="font-semibold text-zinc-900">{group.label}</h3>
+                      <span className="text-zinc-300" aria-hidden="true">·</span>
+                      <span className="font-mono text-zinc-500 tabular-nums">
+                        {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
                       </span>
                     </div>
 
-                    <div className="text-xs text-zinc-500 font-mono">
-                      {groupedPoints.lei_seca.filter(p => p.lido && p.qFeitas).length}/{groupedPoints.lei_seca.length} concluídos
-                    </div>
+                    <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                      {doneCount}/{group.items.length} concluídos
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {groupedPoints.lei_seca.map(ponto => renderPontoItem(ponto))}
+                  {/* Flat Divided Study Point Rows */}
+                  <div className="divide-y divide-zinc-200/70">
+                    {group.items.map((ponto) => renderPontoRow(ponto))}
                   </div>
-                </div>
-              )}
-
-              {/* Category 2: Jurisprudência */}
-              {(activeFilter === 'todos' || activeFilter === 'jurisprudencia') && groupedPoints.jurisprudencia.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-rose-200/80">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md bg-rose-100 text-rose-800 flex items-center justify-center border border-rose-200">
-                        <Landmark className="w-3.5 h-3.5" />
-                      </div>
-                      <h3 className="font-sans font-bold text-sm text-zinc-900 uppercase tracking-wide">
-                        Jurisprudência
-                      </h3>
-                      <span className="text-xs font-mono font-bold text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-full border border-rose-200">
-                        {groupedPoints.jurisprudencia.length} {groupedPoints.jurisprudencia.length === 1 ? 'item' : 'itens'}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-zinc-500 font-mono">
-                      {groupedPoints.jurisprudencia.filter(p => p.lido && p.qFeitas).length}/{groupedPoints.jurisprudencia.length} concluídos
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {groupedPoints.jurisprudencia.map(ponto => renderPontoItem(ponto))}
-                  </div>
-                </div>
-              )}
-
-              {/* Category 3: Doutrina */}
-              {(activeFilter === 'todos' || activeFilter === 'doutrina') && groupedPoints.doutrina.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-orange-200/80">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md bg-orange-100 text-orange-800 flex items-center justify-center border border-orange-200">
-                        <BookOpen className="w-3.5 h-3.5" />
-                      </div>
-                      <h3 className="font-sans font-bold text-sm text-zinc-900 uppercase tracking-wide">
-                        Doutrina
-                      </h3>
-                      <span className="text-xs font-mono font-bold text-orange-800 bg-orange-100/80 px-2 py-0.5 rounded-full border border-orange-200">
-                        {groupedPoints.doutrina.length} {groupedPoints.doutrina.length === 1 ? 'item' : 'itens'}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-zinc-500 font-mono">
-                      {groupedPoints.doutrina.filter(p => p.lido && p.qFeitas).length}/{groupedPoints.doutrina.length} concluídos
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {groupedPoints.doutrina.map(ponto => renderPontoItem(ponto))}
-                  </div>
-                </div>
-              )}
-            </>
+                </section>
+              );
+            })
           )}
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-5 py-3 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between text-xs text-zinc-500 shrink-0">
-          <div className="flex items-center gap-2">
-            <span>Dica: Use as teclas</span>
-            <kbd className="px-1.5 py-0.5 bg-white border border-zinc-300 rounded font-mono text-[10px] text-zinc-700 shadow-3xs">←</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white border border-zinc-300 rounded font-mono text-[10px] text-zinc-700 shadow-3xs">→</kbd>
-            <span>para navegar entre os dias</span>
+        {/* Clean Footer */}
+        <div className="px-5 py-3 bg-white border-t border-zinc-200 flex items-center justify-between text-xs text-zinc-500 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5">
+            <span>Navegar dias:</span>
+            <kbd className="px-1.5 py-0.5 bg-zinc-50 border border-zinc-200 rounded font-mono text-[10px] text-zinc-600">
+              ←
+            </kbd>
+            <kbd className="px-1.5 py-0.5 bg-zinc-50 border border-zinc-200 rounded font-mono text-[10px] text-zinc-600">
+              →
+            </kbd>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-white hover:bg-zinc-100 text-zinc-800 font-semibold rounded-lg border border-zinc-300 transition-colors cursor-pointer"
+            className="ml-auto px-3.5 py-1.5 bg-white hover:bg-zinc-50 text-zinc-700 hover:text-zinc-900 font-semibold rounded-lg border border-zinc-200 transition-colors cursor-pointer"
           >
             Fechar
           </button>
@@ -606,210 +535,195 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     </div>
   );
 
-  // Helper to render individual study point card inside the modal
-  function renderPontoItem(p: PontoEstudo) {
+  function renderPontoRow(p: PontoEstudo) {
     const spineColor = materiasCores[p.materia] || '#8C1C2C';
     const isDone = p.lido && p.qFeitas;
     const tipo = p.tipoEstudo || 'doutrina';
     const tipoCfg = getTipoEstudoConfig(tipo);
     const isTypeMenuOpen = openTypeDropdownId === p.id;
 
-    const getPontoPartString = () => {
-      if (!p.datas || p.datas.length <= 1) return '';
-      const idx = p.datas.indexOf(dateStr);
-      if (idx !== -1) {
-        return `${idx + 1}/${p.datas.length}`;
-      }
-      return '';
-    };
-    const partStr = getPontoPartString();
+    const partStr =
+      p.datas && p.datas.length > 1 && p.datas.indexOf(dateStr) !== -1
+        ? `${p.datas.indexOf(dateStr) + 1}/${p.datas.length}`
+        : '';
 
     const pctAcerto = calcularPercentualAcerto(p);
     const difAuto = calcularDificuldadeAutomatica(p);
     const difInfo = difAuto ? getDificuldadeInfo(difAuto) : null;
+    const subTopicos = p.subTopicos || [];
+    const doneSub = subTopicos.filter((s) => s.concluido).length;
+    const hasNotes = Boolean(p.artigosLei || p.jurisprudenciaRef || p.notas);
 
     return (
       <div
         key={p.id}
-        className={`p-3.5 rounded-xl border transition-all text-left bg-white flex flex-col justify-between relative shadow-3xs hover:border-zinc-300 ${
-          isDone ? 'bg-zinc-50/80 border-zinc-200 opacity-90' : 'border-zinc-200'
+        className={`group px-4 py-3 flex items-start gap-3 transition-colors ${
+          isDone ? 'bg-zinc-50/60' : 'bg-white hover:bg-zinc-50/70'
         }`}
       >
-        <div>
-          {/* Header: Subject & Interactive Tipo Dropdown */}
-          <div className="flex items-center justify-between gap-1.5 mb-2">
-            <div className="flex items-center gap-2 min-w-0">
+        {/* Crisp Square Leitura Checkbox */}
+        <button
+          type="button"
+          onClick={() => onUpdatePonto?.(p.id, { lido: !p.lido })}
+          className={`w-5 h-5 rounded-xs shrink-0 mt-0.5 border flex items-center justify-center transition-colors cursor-pointer ${
+            p.lido
+              ? 'bg-[#15803d] border-[#15803d] text-white'
+              : 'border-zinc-300 bg-white hover:border-zinc-500'
+          }`}
+          title={p.lido ? 'Marcar leitura como pendente' : 'Marcar leitura como concluída'}
+          aria-label={p.lido ? 'Marcar leitura como pendente' : 'Marcar leitura como concluída'}
+        >
+          {p.lido && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+        </button>
+
+        {/* Center Scannable Content */}
+        <div
+          className="flex-1 min-w-0 cursor-pointer"
+          onClick={() => onSelectPonto(p)}
+        >
+          {/* Quiet Unboxed Metadata Line */}
+          <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-xs text-zinc-500 leading-none mb-1">
+            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
               <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
+                className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: spineColor }}
               />
-              <span
-                className="font-bold text-xs uppercase tracking-wide truncate"
-                style={{ color: spineColor }}
-              >
-                {p.materia}
-              </span>
-            </div>
+              <span className="truncate max-w-[200px]">{p.materia}</span>
+            </span>
 
-            {/* Type selector badge with dropdown */}
-            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+            <span className="text-zinc-300" aria-hidden="true">·</span>
+
+            {/* Subtle inline Type switcher (no pill enclosure) */}
+            <div className="relative inline-block" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 onClick={() => setOpenTypeDropdownId(isTypeMenuOpen ? null : p.id)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors text-[10px] font-bold uppercase tracking-tight cursor-pointer"
-                title="Clique para alterar tipo de estudo"
+                className="inline-flex items-center gap-0.5 text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
+                title="Alterar tipo de estudo"
               >
-                {tipo === 'lei_seca' && <Scale className="w-3 h-3 text-amber-700" />}
-                {tipo === 'jurisprudencia' && <Landmark className="w-3 h-3 text-[#8C1C2C]" />}
-                {tipo === 'doutrina' && <BookOpen className="w-3 h-3 text-[#EA580C]" />}
-                <span>{tipoCfg.shortLabel}</span>
-                <ChevronDown className="w-2.5 h-2.5 text-zinc-400" />
+                <span>{tipoCfg.label}</span>
+                <ChevronDown className="w-3 h-3 text-zinc-400" />
               </button>
 
               {isTypeMenuOpen && (
-                <div className="absolute right-0 top-full mt-1 w-44 bg-white border border-zinc-200 rounded-xl shadow-xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-zinc-400 border-b border-zinc-100">
-                    Tipo do Card
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleChangePontoTipo(p.id, 'lei_seca')}
-                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between ${
-                      tipo === 'lei_seca' ? 'bg-zinc-100 font-bold' : 'hover:bg-zinc-50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-amber-800">
-                      <Scale className="w-3.5 h-3.5" />
-                      Lei Seca
-                    </span>
-                    {tipo === 'lei_seca' && <Check className="w-3 h-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleChangePontoTipo(p.id, 'jurisprudencia')}
-                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between ${
-                      tipo === 'jurisprudencia' ? 'bg-zinc-100 font-bold' : 'hover:bg-zinc-50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-[#8C1C2C]">
-                      <Landmark className="w-3.5 h-3.5" />
-                      Jurisprudência
-                    </span>
-                    {tipo === 'jurisprudencia' && <Check className="w-3 h-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleChangePontoTipo(p.id, 'doutrina')}
-                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between ${
-                      tipo === 'doutrina' ? 'bg-zinc-100 font-bold' : 'hover:bg-zinc-50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-orange-800">
-                      <BookOpen className="w-3.5 h-3.5" />
-                      Doutrina
-                    </span>
-                    {tipo === 'doutrina' && <Check className="w-3 h-3" />}
-                  </button>
+                <div className="absolute left-0 top-full mt-1 w-40 bg-white border border-zinc-200 rounded-lg shadow-lg py-1 z-50 text-xs">
+                  {(
+                    [
+                      { id: 'doutrina', label: 'Doutrina' },
+                      { id: 'lei_seca', label: 'Lei Seca' },
+                      { id: 'jurisprudencia', label: 'Jurisprudência' }
+                    ] as Array<{ id: TipoEstudo; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleChangePontoTipo(p.id, opt.id)}
+                      className={`w-full px-3 py-1.5 text-left flex items-center justify-between cursor-pointer ${
+                        tipo === opt.id
+                          ? 'bg-zinc-100 text-zinc-900 font-semibold'
+                          : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {tipo === opt.id && <Check className="w-3.5 h-3.5 text-zinc-700" />}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Title */}
-          <div 
-            onClick={() => onSelectPonto(p)}
-            className={`font-semibold text-xs sm:text-sm text-zinc-900 leading-snug cursor-pointer hover:text-blue-600 transition-colors ${
-              isDone ? 'line-through text-zinc-400' : ''
-            }`}
-          >
-            <span>{p.titulo}</span>
+            {typeof p.ordem === 'number' && (
+              <>
+                <span className="text-zinc-300" aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] text-zinc-400 tabular-nums">#{p.ordem}</span>
+              </>
+            )}
+
             {partStr && (
-              <span className="ml-1.5 inline-flex items-center text-[10px] font-sans font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded">
-                Parte {partStr}
-              </span>
+              <>
+                <span className="text-zinc-300" aria-hidden="true">·</span>
+                <span className="text-zinc-600 font-medium">Sessão {partStr}</span>
+              </>
             )}
           </div>
 
-          {/* Subtext: Artigos de Lei or Notas preview if any */}
-          {p.artigosLei && (
-            <div className="mt-1.5 text-[11px] text-zinc-500 flex items-center gap-1 line-clamp-1">
-              <FileText className="w-3 h-3 text-zinc-400 shrink-0" />
-              <span className="truncate">{p.artigosLei}</span>
+          {/* Primary Title */}
+          <h4
+            className={`font-serif text-[15px] font-semibold leading-snug tracking-tight transition-colors ${
+              p.lido ? 'line-through text-zinc-400' : 'text-zinc-900 group-hover:text-black'
+            }`}
+          >
+            {p.titulo}
+          </h4>
+
+          {/* Populated Summary Indicators Only */}
+          {(pctAcerto !== null || subTopicos.length > 0 || hasNotes) && (
+            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 mt-1 text-xs text-zinc-500">
+              {pctAcerto !== null && difInfo && (
+                <span className={`font-mono text-[11px] font-semibold tabular-nums ${difInfo.badgeText}`}>
+                  {p.qAcertos || 0}/{p.qTotal} ({pctAcerto}% · {difInfo.label})
+                </span>
+              )}
+              {subTopicos.length > 0 && (
+                <span className="font-mono text-[11px] tabular-nums">
+                  Checklist {doneSub}/{subTopicos.length}
+                </span>
+              )}
+              {hasNotes && (
+                <span className="text-[11px] truncate max-w-[260px]">
+                  {p.artigosLei || p.jurisprudenciaRef || p.notas}
+                </span>
+              )}
             </div>
           )}
         </div>
 
-        {/* Footer Actions: Leitura toggle, Questões toggle, Focus, Details */}
-        <div className="mt-3 pt-2.5 border-t border-zinc-100 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5">
+        {/* Right Clean Actions: Questões toggle + Foco + Detalhes */}
+        <div className="flex items-center gap-1 shrink-0 pt-0.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUpdatePonto?.(p.id, { qFeitas: !p.qFeitas });
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              p.qFeitas
+                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
+            }`}
+            title={p.qFeitas ? 'Marcar questões como pendentes' : 'Marcar questões como feitas'}
+          >
+            {p.qFeitas && <Check className="w-3.5 h-3.5 text-emerald-700" />}
+            <span>Questões</span>
+          </button>
+
+          {onStartFocus && (
             <button
               type="button"
-              onClick={() => {
-                if (onUpdatePonto) {
-                  onUpdatePonto(p.id, { lido: !p.lido });
-                }
+              onClick={(e) => {
+                e.stopPropagation();
+                onStartFocus(p);
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                p.lido
-                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 border border-zinc-200'
-              }`}
-              title="Alternar Leitura"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100 transition-colors cursor-pointer whitespace-nowrap"
+              title="Iniciar sessão de foco"
             >
-              <span>{p.lido ? '✓' : '○'}</span>
-              <span>Leitura</span>
+              <Play className="w-3.5 h-3.5 text-amber-600 fill-amber-600" />
+              <span className="hidden sm:inline">Foco</span>
             </button>
+          )}
 
-            <button
-              type="button"
-              onClick={() => {
-                if (onUpdatePonto) {
-                  onUpdatePonto(p.id, { qFeitas: !p.qFeitas });
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                p.qFeitas
-                  ? 'bg-blue-100 text-blue-900 border border-blue-300'
-                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 border border-zinc-200'
-              }`}
-              title="Alternar Questões"
-            >
-              <span>{p.qFeitas ? '✓' : '○'}</span>
-              <span>Questões</span>
-            </button>
-
-            {pctAcerto !== null && difInfo && (
-              <span 
-                className={`inline-flex items-center gap-1 font-mono font-bold text-[10px] px-2 py-0.5 rounded border ${difInfo.badgeClass}`}
-                title={`Desempenho: ${pctAcerto}%`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${difInfo.dotColor}`} />
-                <span>{pctAcerto}%</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1">
-            {onStartFocus && (
-              <button
-                type="button"
-                onClick={() => onStartFocus(p)}
-                className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors cursor-pointer"
-                title="Iniciar timer de foco neste tópico"
-              >
-                <Play className="w-3.5 h-3.5 fill-amber-700" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onSelectPonto(p)}
-              className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
-              title="Abrir card completo para editar notas, revisões ou questões"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectPonto(p);
+            }}
+            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+            title="Abrir painel de detalhes"
+            aria-label="Abrir painel de detalhes"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
     );
