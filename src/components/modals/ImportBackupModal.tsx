@@ -1,19 +1,53 @@
 import React, { useState, useEffect } from 'react';
-import { AppState, Cronograma, Edital, PontoEstudo, TipoEstudo } from '../../types';
-import { validateAndParseBackup } from '../../utils/storage';
-import { parseMarkdownStudyPoints, ParsedStudyPoint, uid } from '../../utils/helpers';
-import { 
-  X, 
-  Upload, 
-  AlertCircle, 
-  CheckCircle2, 
-  FileJson, 
-  FileText, 
-  Copy, 
-  Plus, 
+import { AppState, Cronograma, Edital, PontoEstudo } from '../../types';
+import {
+  parseScheduleImport,
+  ParsedScheduleImport,
+  SIMPLE_MARKDOWN_TEMPLATE,
+  SIMPLE_JSON_TEMPLATE,
+  downloadTemplateFile,
+  tipoEstudoToLabel
+} from '../../utils/schedulePortability';
+import {
+  calcularDificuldadeAutomatica,
+  calcularPercentualAcerto,
+  formatarDataBr,
+  getDificuldadeInfo,
+  uid
+} from '../../utils/helpers';
+import {
+  X,
+  Upload,
+  AlertCircle,
+  CheckCircle2,
+  FileJson,
+  FileText,
+  Copy,
+  Check,
+  Plus,
   Layers,
-  Sparkles
+  Sparkles,
+  Download,
+  ChevronDown,
+  ChevronUp,
+  BookOpen,
+  Scale,
+  Landmark,
+  Calendar,
+  ListChecks,
+  RotateCcw
 } from 'lucide-react';
+
+export interface ImportScheduleDestination {
+  type: 'new_cronograma' | 'append_current' | 'replace_current';
+  newCronogramaNome?: string;
+  newCronogramaDescricao?: string;
+  newCronogramaDataProva?: string;
+  newCronogramaCor?: string;
+  newCronogramaEditalId?: string;
+  targetCronogramaId?: string;
+  materiasCores?: Record<string, string>;
+}
 
 interface ImportBackupModalProps {
   isOpen: boolean;
@@ -24,28 +58,10 @@ interface ImportBackupModalProps {
   targetEdital?: Edital | null;
   onImportFullBackup: (newState: AppState) => void;
   onImportPointsToSchedule: (
-    points: PontoEstudo[], 
-    destination: {
-      type: 'new_cronograma' | 'append_current' | 'replace_current';
-      newCronogramaNome?: string;
-      newCronogramaEditalId?: string;
-      targetCronogramaId?: string;
-    }
+    points: PontoEstudo[],
+    destination: ImportScheduleDestination
   ) => void;
 }
-
-const MARKDOWN_TEMPLATE_EXAMPLE = `# Direito Constitucional
-- [ ] 2026-09-01 | Teoria Geral dos Direitos Fundamentais | Doutrina | Fls. 40
-- [ ] 2026-09-02 | Art. 5º da CF/88 (Incisos I a XXX) | Lei Seca | Leitura atenta dos incisos
-- [ ] 2026-09-03 | Controle Concentrado e Remédios | Jurisprudência | ADI 5766 e Súmulas Vinculantes
-
-# Direito Administrativo
-- [ ] 2026-09-04 | Organização Administrativa e Terceiro Setor | Doutrina | Descentralização
-- [ ] 2026-09-05 | Lei 14.133/21 — Licitações (Arts. 1 a 30) | Lei Seca | Princípios e modalidades
-- [ ] 2026-09-07 | Improbidade Administrativa e Dolo Específico | Jurisprudência | Tema 1199 STF
-
-# Direito Financeiro
-- [ ] 2026-09-08 | Lei de Responsabilidade Fiscal (LC 101/00) | Lei Seca | Despesas com pessoal`;
 
 export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
   isOpen,
@@ -61,26 +77,26 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
   const [importMode, setImportMode] = useState<'append_current' | 'new_cronograma' | 'replace_current' | 'full_backup'>('new_cronograma');
   const [newCronogramaNome, setNewCronogramaNome] = useState('');
   const [newCronogramaEditalId, setNewCronogramaEditalId] = useState('');
-  
-  const [fullBackupPreview, setFullBackupPreview] = useState<AppState | null>(null);
-  const [parsedPoints, setParsedPoints] = useState<ParsedStudyPoint[]>([]);
+  const [templateFormat, setTemplateFormat] = useState<'md' | 'json'>('md');
+  const [showGuide, setShowGuide] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const [parsedResult, setParsedResult] = useState<ParsedScheduleImport | null>(null);
   const [error, setError] = useState('');
   const [copiedTemplate, setCopiedTemplate] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setContent('');
-      setFullBackupPreview(null);
-      setParsedPoints([]);
+      setParsedResult(null);
       setError('');
-      
+      setCopiedTemplate(false);
+      setShowGuide(false);
+      setIsDragging(false);
+
       if (targetEdital) {
         const linkedCronograma = cronogramas.find(c => c.editalId === targetEdital.id);
-        if (linkedCronograma) {
-          setImportMode('append_current');
-        } else {
-          setImportMode('new_cronograma');
-        }
+        setImportMode(linkedCronograma ? 'append_current' : 'new_cronograma');
         setNewCronogramaNome(`${targetEdital.nome}${targetEdital.cargo ? ` (${targetEdital.cargo})` : ''}`);
         setNewCronogramaEditalId(targetEdital.id);
       } else {
@@ -93,93 +109,61 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const analyzeContent = (text: string, fallbackName?: string) => {
+    setError('');
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setParsedResult(null);
+      return;
+    }
+
+    const result = parseScheduleImport(text);
+    setParsedResult(result);
+
+    if (result.cards.length === 0 && !result.fullBackup) {
+      setError('Não foi possível identificar cards ou backup válido no conteúdo. Veja o modelo rápido acima.');
+      return;
+    }
+
+    if (result.fullBackup) {
+      setImportMode('full_backup');
+    } else if (importMode === 'full_backup') {
+      setImportMode('new_cronograma');
+    }
+
+    // Auto-fill schedule name from metadata or file name when empty
+    if (!newCronogramaNome.trim()) {
+      const detectedName = result.cronogramaMeta?.nome || fallbackName;
+      if (detectedName) {
+        setNewCronogramaNome(detectedName);
+      }
+    }
+  };
+
+  const processFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = (event) => {
-      const text = event.target?.result as string;
+      const text = String(event.target?.result || '');
+      const cleanFileName = file.name.replace(/\.(json|md|markdown|txt)$/i, '').replace(/[-_]+/g, ' ').trim();
       setContent(text);
-      analyzeContent(text);
-      if (file.name && !newCronogramaNome) {
-        setNewCronogramaNome(file.name.replace(/\.(json|md|txt)$/i, ''));
-      }
+      analyzeContent(text, cleanFileName);
     };
     reader.readAsText(file);
   };
 
-  const analyzeContent = (text: string) => {
-    setError('');
-    setFullBackupPreview(null);
-    setParsedPoints([]);
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    processFile(file);
+    e.target.value = '';
+  };
 
-    const trimmed = text.trim();
-    if (!trimmed) return;
-
-    // Check if it's a JSON (starts with { or [)
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        const parsedJson = JSON.parse(trimmed);
-        
-        // 1. Check if it's a full AppState backup containing pontos array
-        if (parsedJson && Array.isArray(parsedJson.pontos)) {
-          const backup = validateAndParseBackup(trimmed);
-          if (backup) {
-            setFullBackupPreview(backup);
-            
-            // Also extract individual points so they can be imported as "New" or "Append"!
-            const extracted: ParsedStudyPoint[] = backup.pontos.map(p => ({
-              materia: p.materia || 'Geral',
-              titulo: p.titulo || 'Sem título',
-              tipoEstudo: p.tipoEstudo || 'doutrina',
-              artigosLei: p.artigosLei || '',
-              jurisprudenciaRef: p.jurisprudenciaRef || '',
-              notas: p.notas || '',
-              data: p.data || ''
-            }));
-            
-            setParsedPoints(extracted);
-            setImportMode('full_backup');
-            return;
-          }
-        }
-        
-        // 2. Check if it's a raw JSON array of points/topics
-        const rawPointsArray = Array.isArray(parsedJson) 
-          ? parsedJson 
-          : (Array.isArray(parsedJson.points) 
-              ? parsedJson.points 
-              : (Array.isArray(parsedJson.pontos) ? parsedJson.pontos : null));
-              
-        if (rawPointsArray && rawPointsArray.length > 0) {
-          const extracted: ParsedStudyPoint[] = rawPointsArray.map((item: any) => ({
-            materia: item.materia || item.subject || 'Geral',
-            titulo: item.titulo || item.title || item.topic || 'Sem título',
-            tipoEstudo: item.tipoEstudo || item.type || 'doutrina',
-            artigosLei: item.artigosLei || item.law || '',
-            jurisprudenciaRef: item.jurisprudenciaRef || item.juris || '',
-            notas: item.notas || item.notes || '',
-            data: item.data || item.date || ''
-          }));
-          
-          setParsedPoints(extracted);
-          setImportMode('new_cronograma');
-          return;
-        }
-      } catch (e) {
-        console.warn("Falha no parse do JSON, tentando processar como Markdown...", e);
-      }
-    }
-
-    // Otherwise, parse as Markdown or plain text topics list
-    const mdPoints = parseMarkdownStudyPoints(text);
-    if (mdPoints.length > 0) {
-      setParsedPoints(mdPoints);
-      if (importMode === 'full_backup') {
-        setImportMode('new_cronograma');
-      }
-    } else {
-      setError('Não foi possível identificar tópicos ou backup válido no conteúdo fornecido.');
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      processFile(file);
     }
   };
 
@@ -188,54 +172,65 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
     analyzeContent(text);
   };
 
+  const activeTemplateText = templateFormat === 'md' ? SIMPLE_MARKDOWN_TEMPLATE : SIMPLE_JSON_TEMPLATE;
+
   const handleInsertTemplate = () => {
-    setContent(MARKDOWN_TEMPLATE_EXAMPLE);
-    analyzeContent(MARKDOWN_TEMPLATE_EXAMPLE);
-    if (!newCronogramaNome) {
-      setNewCronogramaNome('Novo Cronograma Exemplo');
+    setContent(activeTemplateText);
+    analyzeContent(activeTemplateText, 'Concurso Exemplo 2026');
+  };
+
+  const handleCopyTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(activeTemplateText);
+      setCopiedTemplate(true);
+      setTimeout(() => setCopiedTemplate(false), 2000);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
   const handleApply = () => {
-    if (fullBackupPreview && importMode === 'full_backup') {
-      onImportFullBackup(fullBackupPreview);
+    if (!parsedResult) return;
+
+    if (parsedResult.fullBackup && importMode === 'full_backup') {
+      onImportFullBackup(parsedResult.fullBackup);
       onClose();
       return;
     }
 
-    if (parsedPoints.length > 0) {
+    if (parsedResult.cards.length > 0) {
       if (importMode === 'new_cronograma' && !newCronogramaNome.trim()) {
         setError('Por favor, informe o nome do novo cronograma.');
         return;
       }
 
-      const targetCronId = importMode === 'new_cronograma' ? uid() : activeCronogramaId;
+      const targetCronId = importMode === 'new_cronograma'
+        ? `cronograma-${uid()}`
+        : (activeCronogramaId === 'all' ? (cronogramas[0]?.id || 'cronograma-principal') : activeCronogramaId);
 
-      const converted: PontoEstudo[] = parsedPoints.map((p, idx) => ({
-        id: uid() + idx,
-        cronogramaId: targetCronId,
-        data: p.data || '',
-        materia: p.materia || 'Geral',
-        titulo: p.titulo,
-        tipoEstudo: p.tipoEstudo || 'doutrina',
-        artigosLei: p.artigosLei || '',
-        jurisprudenciaRef: p.jurisprudenciaRef || '',
-        notas: p.notas || '',
-        lido: false,
-        qFeitas: false,
-        qTotal: '',
-        qAcertos: '',
-        dif: null,
-        showNotes: Boolean(p.notas),
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      }));
+      // Assign targetCronId and ensure clean sequential `ordem` per subject where missing
+      const subjectSeq: Record<string, number> = {};
+      const preparedCards: PontoEstudo[] = parsedResult.cards.map((card, idx) => {
+        subjectSeq[card.materia] = (subjectSeq[card.materia] || 0) + 1;
+        return {
+          ...card,
+          id: `${uid()}-${idx}`,
+          cronogramaId: targetCronId,
+          ordem: typeof card.ordem === 'number' ? card.ordem : subjectSeq[card.materia],
+          createdAt: Date.now() + idx,
+          updatedAt: Date.now() + idx
+        };
+      });
 
-      onImportPointsToSchedule(converted, {
-        type: importMode as any,
-        newCronogramaNome: newCronogramaNome.trim() || 'Novo Cronograma',
+      onImportPointsToSchedule(preparedCards, {
+        type: importMode as 'new_cronograma' | 'append_current' | 'replace_current',
+        newCronogramaNome: newCronogramaNome.trim() || parsedResult.cronogramaMeta?.nome || 'Novo Cronograma',
+        newCronogramaDescricao: parsedResult.cronogramaMeta?.descricao,
+        newCronogramaDataProva: parsedResult.cronogramaMeta?.dataProva,
+        newCronogramaCor: parsedResult.cronogramaMeta?.cor,
         newCronogramaEditalId: newCronogramaEditalId || undefined,
-        targetCronogramaId: targetCronId
+        targetCronogramaId: targetCronId,
+        materiasCores: parsedResult.materiasCores
       });
 
       onClose();
@@ -243,97 +238,244 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
   };
 
   const activeCronogramaObj = cronogramas.find(c => c.id === activeCronogramaId);
+  const parsedCards = parsedResult?.cards || [];
+  const fullBackupPreview = parsedResult?.fullBackup || null;
+
+  const summary = {
+    total: parsedCards.length,
+    materias: new Set(parsedCards.map(c => c.materia)).size,
+    concluidos: parsedCards.filter(c => c.lido).length,
+    comQuestoes: parsedCards.filter(c => c.qFeitas && Number(c.qTotal) > 0).length,
+    comData: parsedCards.filter(c => Boolean(c.data)).length
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs overflow-y-auto">
-      <div 
-        className="bg-white border border-zinc-200 rounded-xl w-full max-w-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-8"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-zinc-200 rounded-xl w-full max-w-3xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-8 flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 shrink-0">
           <div className="flex items-center gap-2">
-            <span className="p-1 rounded-md bg-zinc-200 text-zinc-800">
+            <span className="p-1.5 rounded-md bg-zinc-200 text-zinc-800">
               <Upload className="w-3.5 h-3.5" />
             </span>
-            <h2 className="font-sans font-semibold text-base text-zinc-900">
-              Alimentar & Importar Cronograma (JSON / Markdown)
-            </h2>
+            <div>
+              <h2 className="font-sans font-semibold text-base text-zinc-900 leading-tight">
+                Importar Cronograma (Markdown ou JSON)
+              </h2>
+              <p className="text-[11px] text-zinc-500">
+                Aceita o formato simplificado de cards (.md / .json), tabelas, listas rápidas ou backup completo
+              </p>
+            </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200 rounded-md transition-colors"
+            className="p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-200 rounded-md transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-          <p className="text-xs text-zinc-500">
-            Importe seu cronograma a partir de um arquivo <code className="font-mono bg-zinc-100 px-1 py-0.5 rounded text-zinc-800">.md</code> (Markdown), <code className="font-mono bg-zinc-100 px-1 py-0.5 rounded text-zinc-800">.json</code> ou cole sua lista de estudos diretamente abaixo.
-          </p>
-
-          {/* File Picker & Quick Template */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="p-3.5 border border-dashed border-zinc-300 rounded-xl bg-zinc-50/50 text-center hover:border-zinc-400 transition-colors flex flex-col items-center justify-center">
-              <div className="flex items-center gap-1.5 mb-2">
+        {/* Body */}
+        <div className="p-5 space-y-4 overflow-y-auto flex-1">
+          {/* File Dropzone + Quick Template Box */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`p-4 border-2 border-dashed rounded-xl text-center transition-colors flex flex-col items-center justify-center ${
+                isDragging
+                  ? 'border-zinc-900 bg-zinc-100'
+                  : 'border-zinc-300 bg-zinc-50/50 hover:border-zinc-400'
+              }`}
+            >
+              <div className="flex items-center gap-2 mb-2">
                 <FileText className="w-4 h-4 text-zinc-500" />
                 <FileJson className="w-4 h-4 text-zinc-500" />
               </div>
+              <p className="text-[11px] text-zinc-500 mb-2">
+                Arraste um arquivo <code className="font-mono text-zinc-800">.md</code> ou <code className="font-mono text-zinc-800">.json</code> aqui
+              </p>
               <label className="cursor-pointer">
-                <span className="inline-block px-3 py-1.5 bg-white border border-zinc-200 rounded-md text-xs font-semibold text-zinc-800 shadow-2xs hover:bg-zinc-50 transition-colors">
-                  Escolher arquivo (.md ou .json)
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-zinc-200 rounded-md text-xs font-semibold text-zinc-800 shadow-2xs hover:bg-zinc-50 transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Escolher arquivo</span>
                 </span>
                 <input
                   type="file"
-                  accept=".json,.md,.txt,text/plain,text/markdown,application/json"
+                  accept=".json,.md,.markdown,.txt,text/plain,text/markdown,application/json"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
               </label>
             </div>
 
-            <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-xl flex flex-col justify-between">
-              <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Modelo rápido Markdown
+            {/* Template Switcher */}
+            <div className="p-3.5 bg-zinc-50 border border-zinc-200 rounded-xl flex flex-col justify-between gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+                  Modelos Prontos
                 </span>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Preencha com matérias, tópicos e tipo (Doutrina, Lei Seca ou Jurisprudência).
-                </p>
+                <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setTemplateFormat('md')}
+                    className={`px-2 py-0.5 rounded font-semibold transition-colors cursor-pointer ${
+                      templateFormat === 'md' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    Markdown (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTemplateFormat('json')}
+                    className={`px-2 py-0.5 rounded font-semibold transition-colors cursor-pointer ${
+                      templateFormat === 'json' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    JSON (.json)
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={handleInsertTemplate}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-700 hover:text-zinc-900 shadow-2xs mt-2 self-start"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>Carregar exemplo de modelo</span>
-              </button>
+
+              <p className="text-[11px] text-zinc-500 leading-snug">
+                Estrutura simples contendo todos os campos de um card: data, tipo, matéria, nome, concluído, questões, lei seca, jurisprudência, notas, checklist e revisões.
+              </p>
+
+              <div className="flex items-center flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleInsertTemplate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100 shadow-2xs transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-600" />
+                  <span>Carregar exemplo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyTemplate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-[11px] font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                >
+                  {copiedTemplate ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedTemplate ? 'Copiado!' : 'Copiar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadTemplateFile(templateFormat)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-[11px] font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Baixar .{templateFormat}</span>
+                </button>
+              </div>
             </div>
+          </div>
+
+          {/* Collapsible Structure Cheat Sheet */}
+          <div className="border border-zinc-200 rounded-xl overflow-hidden bg-zinc-50/40">
+            <button
+              type="button"
+              onClick={() => setShowGuide(prev => !prev)}
+              className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-zinc-700 hover:bg-zinc-100/70 transition-colors cursor-pointer"
+            >
+              <span>Ver guia rápido da estrutura de cards (Markdown e JSON)</span>
+              {showGuide ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+            </button>
+
+            {showGuide && (
+              <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-200 grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-zinc-800">Markdown (.md) — Blocos de Card</div>
+                  <pre className="p-2.5 rounded-lg bg-white border border-zinc-200 font-mono text-[10px] text-zinc-700 overflow-x-auto leading-relaxed">
+{`## Direito Constitucional
+
+### [x] Nome do Card
+- **Data:** 2026-09-01 (ou 01/09/2026)
+- **Tipo:** Doutrina | Lei Seca | Jurisprudência
+- **Questões:** 30/40
+- **Lei Seca:** Art. 5º da CF/88
+- **Jurisprudência:** ADI 5766 STF
+- **Notas:** Resumo livre
+- **Checklist:**
+  - [x] Sub-tópico 1
+- **Revisões:**
+  - [ ] 7d | 2026-09-08`}
+                  </pre>
+                  <p className="text-[10px] text-zinc-500">
+                    Também aceita tabelas Markdown (<code className="font-mono">| Data | Matéria | Nome | Tipo | Questões |</code>) e listas rápidas com <code className="font-mono">|</code>.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-zinc-800">JSON (.json) — Estrutura Limpa</div>
+                  <pre className="p-2.5 rounded-lg bg-white border border-zinc-200 font-mono text-[10px] text-zinc-700 overflow-x-auto leading-relaxed">
+{`{
+  "cronograma": { "nome": "Meu Concurso", "dataProva": "2026-11-29" },
+  "cards": [
+    {
+      "data": "2026-09-01",
+      "materia": "Constitucional",
+      "nome": "Direitos Fundamentais",
+      "tipo": "Doutrina",
+      "concluido": true,
+      "questoes": { "acertos": 30, "total": 40 },
+      "artigosLei": "Art. 5º CF/88",
+      "jurisprudencia": "ADI 5766",
+      "notas": "Resumo livre"
+    }
+  ]
+}`}
+                  </pre>
+                  <p className="text-[10px] text-zinc-500">
+                    A dificuldade é calculada automaticamente pelas questões (≥70% Fácil, 46–69% Médio, ≤45% Difícil).
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Textarea */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 Conteúdo do Arquivo / Texto
               </label>
-              <span className="text-[11px] text-zinc-400">
-                Suporta markdown com listas, tabelas ou texto direto
-              </span>
+              {parsedResult && parsedResult.format !== 'unknown' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-[10px] font-semibold text-zinc-700">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  <span>{parsedResult.formatLabel}</span>
+                </span>
+              )}
             </div>
             <textarea
               value={content}
               onChange={(e) => handleTextChange(e.target.value)}
-              rows={5}
-              placeholder="Cole seu Markdown ou JSON aqui..."
+              rows={6}
+              placeholder="Cole aqui seu Markdown (.md), JSON simplificado de cards ou backup completo..."
               className="w-full text-xs p-3 font-mono bg-zinc-50 border border-zinc-200 rounded-xl text-zinc-900 placeholder-zinc-400 focus:outline-hidden focus:border-zinc-900 focus:bg-white leading-relaxed"
             />
           </div>
 
+          {/* Error display */}
+          {error && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium rounded-lg flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           {/* Destination Selector */}
-          {(parsedPoints.length > 0 || fullBackupPreview) && (
+          {(parsedCards.length > 0 || fullBackupPreview) && (
             <div className="p-3.5 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
                 Como deseja aplicar os dados importados?
@@ -343,7 +485,7 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setImportMode('new_cronograma')}
-                  className={`p-2.5 rounded-lg border text-left text-xs transition-all ${
+                  className={`p-2.5 rounded-lg border text-left text-xs transition-all cursor-pointer ${
                     importMode === 'new_cronograma'
                       ? 'bg-white border-zinc-900 ring-1 ring-zinc-900/10 font-semibold text-zinc-900 shadow-2xs'
                       : 'bg-zinc-100/70 border-zinc-200 text-zinc-600 hover:bg-white'
@@ -354,14 +496,14 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                     <span>Novo Cronograma</span>
                   </div>
                   <p className="text-[10px] text-zinc-500 font-normal">
-                    Cria um cronograma exclusivo para este edital
+                    Cria um cronograma separado com esses cards
                   </p>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setImportMode('append_current')}
-                  className={`p-2.5 rounded-lg border text-left text-xs transition-all ${
+                  className={`p-2.5 rounded-lg border text-left text-xs transition-all cursor-pointer ${
                     importMode === 'append_current'
                       ? 'bg-white border-zinc-900 ring-1 ring-zinc-900/10 font-semibold text-zinc-900 shadow-2xs'
                       : 'bg-zinc-100/70 border-zinc-200 text-zinc-600 hover:bg-white'
@@ -371,8 +513,8 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                     <Layers className="w-3.5 h-3.5 text-zinc-900" />
                     <span>Adicionar ao Atual</span>
                   </div>
-                  <p className="text-[10px] text-zinc-500 font-normal">
-                    Acrescenta à grade selecionada ({activeCronogramaObj?.nome || 'Atual'})
+                  <p className="text-[10px] text-zinc-500 font-normal truncate">
+                    Acrescenta em {activeCronogramaObj?.nome || 'Cronograma Atual'}
                   </p>
                 </button>
 
@@ -380,7 +522,7 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setImportMode('full_backup')}
-                    className={`p-2.5 rounded-lg border text-left text-xs transition-all ${
+                    className={`p-2.5 rounded-lg border text-left text-xs transition-all cursor-pointer ${
                       importMode === 'full_backup'
                         ? 'bg-white border-zinc-900 ring-1 ring-zinc-900/10 font-semibold text-zinc-900 shadow-2xs'
                         : 'bg-zinc-100/70 border-zinc-200 text-zinc-600 hover:bg-white'
@@ -391,14 +533,14 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                       <span>Restaurar Backup</span>
                     </div>
                     <p className="text-[10px] text-zinc-500 font-normal">
-                      Substitui o estado completo da aplicação
+                      Substitui todo o estado da aplicação
                     </p>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setImportMode('replace_current')}
-                    className={`p-2.5 rounded-lg border text-left text-xs transition-all ${
+                    className={`p-2.5 rounded-lg border text-left text-xs transition-all cursor-pointer ${
                       importMode === 'replace_current'
                         ? 'bg-white border-zinc-900 ring-1 ring-zinc-900/10 font-semibold text-zinc-900 shadow-2xs'
                         : 'bg-zinc-100/70 border-zinc-200 text-zinc-600 hover:bg-white'
@@ -409,7 +551,7 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                       <span>Substituir Atual</span>
                     </div>
                     <p className="text-[10px] text-zinc-500 font-normal">
-                      Substitui apenas os pontos do cronograma atual
+                      Troca todos os cards do cronograma atual
                     </p>
                   </button>
                 )}
@@ -417,7 +559,7 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
 
               {/* Options for New Cronograma */}
               {importMode === 'new_cronograma' && (
-                <div className="pt-2 border-t border-zinc-200 space-y-2.5">
+                <div className="pt-2.5 border-t border-zinc-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
                       Nome do novo cronograma *
@@ -427,68 +569,154 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                       required
                       value={newCronogramaNome}
                       onChange={(e) => setNewCronogramaNome(e.target.value)}
-                      placeholder="Ex.: TJ-MA 2027 (Magistratura Estadual)"
+                      placeholder="Ex.: TJ-MA 2026 (Magistratura)"
                       className="w-full px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-md text-zinc-900 focus:outline-hidden focus:border-zinc-900"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-1">
-                      Vincular a um edital cadastrado (opcional)
+                      Vincular a um edital (opcional)
                     </label>
                     <select
                       value={newCronogramaEditalId}
                       onChange={(e) => setNewCronogramaEditalId(e.target.value)}
                       className="w-full px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-md text-zinc-800 focus:outline-hidden focus:border-zinc-900 cursor-pointer"
                     >
-                      <option value="">Nenhum vínculo (Cronograma independente)</option>
+                      <option value="">Nenhum vínculo (Independente)</option>
                       {editais.map(e => (
                         <option key={e.id} value={e.id}>{e.nome} — {e.cargo || 'Geral'}</option>
                       ))}
                     </select>
                   </div>
+
+                  {parsedResult?.cronogramaMeta?.dataProva && (
+                    <div className="sm:col-span-2 text-[11px] text-zinc-600 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>
+                        Data da prova detectada no arquivo: <strong className="font-mono text-zinc-900">{formatarDataBr(parsedResult.cronogramaMeta.dataProva)}</strong>
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           )}
 
-          {/* Error display */}
-          {error && (
-            <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium rounded-lg flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Points Preview Table */}
-          {parsedPoints.length > 0 && (
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-xs">
-              <div className="flex items-center justify-between text-emerald-900 font-semibold">
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>{parsedPoints.length} tópicos identificados com sucesso</span>
+          {/* Rich Cards Preview */}
+          {parsedCards.length > 0 && importMode !== 'full_backup' && (
+            <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-900">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{summary.total} {summary.total === 1 ? 'card identificado' : 'cards identificados'}</span>
+                </div>
+                <div className="flex items-center flex-wrap gap-2 text-[11px] font-mono text-emerald-800">
+                  <span>{summary.materias} matérias</span>
+                  <span>•</span>
+                  <span>{summary.comData} c/ data</span>
+                  <span>•</span>
+                  <span>{summary.concluidos} lidos</span>
+                  <span>•</span>
+                  <span>{summary.comQuestoes} c/ questões</span>
                 </div>
               </div>
 
-              <div className="max-h-40 overflow-y-auto border border-emerald-200 rounded-lg bg-white divide-y divide-zinc-100">
-                {parsedPoints.slice(0, 10).map((pt, idx) => (
-                  <div key={idx} className="p-2 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="min-w-0 flex-1">
-                      <span className="font-semibold text-zinc-800 uppercase mr-1.5">[{pt.materia}]</span>
-                      <span className="text-zinc-900">{pt.titulo}</span>
+              <div className="max-h-56 overflow-y-auto border border-emerald-200 rounded-lg bg-white divide-y divide-zinc-100">
+                {parsedCards.slice(0, 15).map((pt, idx) => {
+                  const pct = calcularPercentualAcerto(pt);
+                  const dif = calcularDificuldadeAutomatica(pt);
+                  const difInfo = getDificuldadeInfo(dif);
+                  const hasQ = pt.qFeitas && Number(pt.qTotal) > 0;
+                  const subCount = pt.subTopicos?.length || 0;
+                  const revCount = pt.revisoesEspacadas?.length || 0;
+
+                  return (
+                    <div key={idx} className="p-2.5 space-y-1 text-[11px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 flex items-start gap-2">
+                          <span
+                            className={`mt-0.5 w-3.5 h-3.5 rounded-xs border flex items-center justify-center shrink-0 ${
+                              pt.lido
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-zinc-300 bg-white'
+                            }`}
+                          >
+                            {pt.lido && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center flex-wrap gap-1.5">
+                              <span className="font-semibold text-zinc-900 bg-zinc-100 px-1.5 py-0.5 rounded text-[10px]">
+                                {pt.materia}
+                              </span>
+                              <span className={`font-medium text-zinc-900 ${pt.lido ? 'line-through text-zinc-400' : ''}`}>
+                                {pt.titulo}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-700 shrink-0">
+                          {pt.tipoEstudo === 'lei_seca' && <Scale className="w-3 h-3 text-zinc-600" />}
+                          {pt.tipoEstudo === 'jurisprudencia' && <Landmark className="w-3 h-3 text-[#8C1C2C]" />}
+                          {(pt.tipoEstudo || 'doutrina') === 'doutrina' && <BookOpen className="w-3 h-3 text-[#EA580C]" />}
+                          <span>{tipoEstudoToLabel(pt.tipoEstudo)}</span>
+                        </span>
+                      </div>
+
+                      <div className="pl-5 flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-zinc-500">
+                        <span className="font-mono text-zinc-600">
+                          {pt.datas && pt.datas.length > 1
+                            ? `${pt.datas.map(formatarDataBr).join(', ')}`
+                            : pt.data
+                              ? formatarDataBr(pt.data)
+                              : 'Sem data'}
+                        </span>
+
+                        {hasQ && (
+                          <span className={`font-semibold px-1.5 py-0.2 rounded border ${difInfo.badgeClass}`}>
+                            Questões {pt.qAcertos || 0}/{pt.qTotal} ({pct}% • {difInfo.label})
+                          </span>
+                        )}
+
+                        {pt.artigosLei && (
+                          <span className="text-zinc-600 truncate max-w-[180px]" title={pt.artigosLei}>
+                            Lei: {pt.artigosLei}
+                          </span>
+                        )}
+
+                        {pt.jurisprudenciaRef && (
+                          <span className="text-zinc-600 truncate max-w-[180px]" title={pt.jurisprudenciaRef}>
+                            Juris: {pt.jurisprudenciaRef}
+                          </span>
+                        )}
+
+                        {subCount > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-zinc-600">
+                            <ListChecks className="w-3 h-3" />
+                            <span>{pt.subTopicos!.filter(s => s.concluido).length}/{subCount}</span>
+                          </span>
+                        )}
+
+                        {revCount > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-indigo-700">
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{revCount} rev.</span>
+                          </span>
+                        )}
+
+                        {pt.notas && (
+                          <span className="italic text-zinc-400 truncate max-w-[200px]" title={pt.notas}>
+                            "{pt.notas}"
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                      pt.tipoEstudo === 'lei_seca' ? 'bg-amber-100 text-amber-800' :
-                      pt.tipoEstudo === 'jurisprudencia' ? 'bg-emerald-100 text-emerald-800' :
-                      'bg-zinc-100 text-zinc-700'
-                    }`}>
-                      {pt.tipoEstudo === 'lei_seca' ? 'Lei Seca' : pt.tipoEstudo === 'jurisprudencia' ? 'Jurisprudência' : 'Doutrina'}
-                    </span>
-                  </div>
-                ))}
-                {parsedPoints.length > 10 && (
+                  );
+                })}
+                {parsedCards.length > 15 && (
                   <div className="p-2 text-center text-zinc-400 font-mono text-[10px]">
-                    + {parsedPoints.length - 10} outros tópicos na fila
+                    + {parsedCards.length - 15} outros cards prontos para importar
                   </div>
                 )}
               </div>
@@ -496,38 +724,44 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
           )}
 
           {/* Full JSON Backup Preview */}
-          {fullBackupPreview && (
+          {fullBackupPreview && importMode === 'full_backup' && (
             <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs rounded-xl space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Backup JSON Válido</span>
+                <span>Backup Completo JSON Válido</span>
               </div>
               <p className="text-emerald-700">
-                Contém <strong>{fullBackupPreview.pontos.length}</strong> pontos de estudo, <strong>{fullBackupPreview.cronogramas?.length || 1}</strong> cronogramas e <strong>{fullBackupPreview.editais?.length || 0}</strong> editais.
+                Contém <strong>{fullBackupPreview.pontos.length}</strong> cards de estudo,{' '}
+                <strong>{fullBackupPreview.cronogramas?.length || 1}</strong> cronogramas e{' '}
+                <strong>{fullBackupPreview.editais?.length || 0}</strong> editais.
               </p>
             </div>
           )}
+        </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 rounded-lg transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={parsedPoints.length === 0 && !fullBackupPreview}
-              onClick={handleApply}
-              className="px-4 py-1.5 text-xs font-semibold bg-zinc-900 disabled:opacity-50 hover:bg-zinc-800 text-white rounded-lg shadow-2xs transition-colors"
-            >
-              {importMode === 'new_cronograma' ? 'Criar Novo Cronograma' :
-               importMode === 'append_current' ? 'Adicionar ao Cronograma' :
-               importMode === 'replace_current' ? 'Substituir Cronograma' : 'Restaurar Backup Completo'}
-            </button>
-          </div>
+        {/* Footer Actions */}
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-zinc-200 bg-zinc-50/50 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 rounded-lg transition-colors cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={parsedCards.length === 0 && !fullBackupPreview}
+            onClick={handleApply}
+            className="px-4 py-1.5 text-xs font-semibold bg-zinc-900 disabled:opacity-50 hover:bg-black text-white rounded-lg shadow-2xs transition-colors cursor-pointer"
+          >
+            {importMode === 'new_cronograma'
+              ? `Criar Cronograma (${parsedCards.length} cards)`
+              : importMode === 'append_current'
+                ? `Adicionar ${parsedCards.length} cards`
+                : importMode === 'replace_current'
+                  ? `Substituir por ${parsedCards.length} cards`
+                  : 'Restaurar Backup Completo'}
+          </button>
         </div>
       </div>
     </div>

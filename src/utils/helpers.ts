@@ -507,7 +507,7 @@ export function parseMarkdownStudyPoints(text: string): ParsedStudyPoint[] {
     if (listMatch) {
       const content = listMatch[2].trim();
 
-      // Check pipe format: YYYY-MM-DD | Matéria | Tópico | Tipo | Notas
+      // Check pipe format: YYYY-MM-DD | [Matéria |] Tópico | Tipo | Notas
       if (content.includes('|')) {
         const parts = content.split('|').map(p => p.trim());
         let pData = '';
@@ -516,20 +516,40 @@ export function parseMarkdownStudyPoints(text: string): ParsedStudyPoint[] {
         let pTipo: 'doutrina' | 'lei_seca' | 'jurisprudencia' = 'doutrina';
         let pNotas = '';
 
+        const isTipo = (val: string) => {
+          const t = val.toLowerCase();
+          return t === 'doutrina' || t === 'lei seca' || t === 'lei_seca' || t === 'jurisprudência' || t === 'jurisprudencia' || t === 'juris';
+        };
+        const mapTipo = (val: string): 'doutrina' | 'lei_seca' | 'jurisprudencia' => {
+          const t = val.toLowerCase();
+          if (t.includes('lei') || t.includes('seca') || t.includes('artigo')) return 'lei_seca';
+          if (t.includes('juris') || t.includes('sumula') || t.includes('súmula')) return 'jurisprudencia';
+          return 'doutrina';
+        };
+
         if (parts[0].match(/^\d{4}-\d{2}-\d{2}$/)) {
           pData = parts[0];
-          pMateria = parts[1] || currentSubject;
-          pTitulo = parts[2] || 'Tópico';
-          const tRaw = (parts[3] || '').toLowerCase();
-          if (tRaw.includes('lei') || tRaw.includes('seca') || tRaw.includes('artigo')) pTipo = 'lei_seca';
-          else if (tRaw.includes('juris') || tRaw.includes('sumula') || tRaw.includes('súmula')) pTipo = 'jurisprudencia';
-          pNotas = parts[4] || '';
+          if (parts[2] && isTipo(parts[2])) {
+            // Format: Data | Tópico | Tipo | Notas (under # Matéria)
+            pTitulo = parts[1] || 'Tópico';
+            pTipo = mapTipo(parts[2]);
+            pNotas = parts[3] || '';
+          } else {
+            // Format: Data | Matéria | Tópico | Tipo | Notas
+            pMateria = parts[1] || currentSubject;
+            pTitulo = parts[2] || 'Tópico';
+            pTipo = mapTipo(parts[3] || '');
+            pNotas = parts[4] || '';
+          }
+        } else if (parts[1] && isTipo(parts[1])) {
+          // Format: Tópico | Tipo | Notas (under # Matéria)
+          pTitulo = parts[0] || 'Tópico';
+          pTipo = mapTipo(parts[1]);
+          pNotas = parts[2] || '';
         } else {
           pMateria = parts[0] || currentSubject;
           pTitulo = parts[1] || 'Tópico';
-          const tRaw = (parts[2] || '').toLowerCase();
-          if (tRaw.includes('lei') || tRaw.includes('seca') || tRaw.includes('artigo')) pTipo = 'lei_seca';
-          else if (tRaw.includes('juris') || tRaw.includes('sumula') || tRaw.includes('súmula')) pTipo = 'jurisprudencia';
+          pTipo = mapTipo(parts[2] || '');
           pNotas = parts[3] || '';
         }
 

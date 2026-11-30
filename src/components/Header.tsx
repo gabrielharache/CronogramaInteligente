@@ -406,7 +406,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   onClick={onOpenImport}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-white border border-zinc-200/90 hover:bg-zinc-50 px-2.5 py-1 rounded shadow-3xs transition-colors cursor-pointer"
-                  title="Importar cronograma de edital ou backup JSON"
+                  title="Importar cronograma em Markdown (.md), JSON (.json) ou backup"
                 >
                   <Upload className="w-3.5 h-3.5 text-zinc-500" />
                   <span>Importar</span>
@@ -415,7 +415,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   onClick={onExport}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-white border border-zinc-200/90 hover:bg-zinc-50 px-2.5 py-1 rounded shadow-3xs transition-colors cursor-pointer"
-                  title="Exportar backup completo"
+                  title="Exportar cronograma em Markdown (.md), JSON simples ou backup completo"
                 >
                   <Download className="w-3.5 h-3.5 text-zinc-500" />
                   <span>Exportar</span>

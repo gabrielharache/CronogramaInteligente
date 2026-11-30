@@ -6,11 +6,11 @@ import {
   saveUserState, 
   saveLocalUserState, 
   saveCloudUserState, 
-  exportBackup, 
   getInitialState, 
   getEmptyUserState 
 } from './utils/storage';
 import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica } from './utils/helpers';
+import { COLOR_PALETTE } from './data/seed';
 import confetti from 'canvas-confetti';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthPage } from './components/auth/AuthPage';
@@ -36,7 +36,8 @@ import { EditalSmartImportModal } from './components/modals/EditalSmartImportMod
 import { DetailPontoModal } from './components/modals/DetailPontoModal';
 import { ReorganizeModal } from './components/modals/ReorganizeModal';
 import { SubjectManagerModal } from './components/modals/SubjectManagerModal';
-import { ImportBackupModal } from './components/modals/ImportBackupModal';
+import { ImportBackupModal, ImportScheduleDestination } from './components/modals/ImportBackupModal';
+import { ExportScheduleModal } from './components/modals/ExportScheduleModal';
 import { CronogramaManagerModal } from './components/modals/CronogramaManagerModal';
 import { ExamDateModal } from './components/modals/ExamDateModal';
 import { FocusDurationModal } from './components/modals/FocusDurationModal';
@@ -102,6 +103,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [isSubjectManagerOpen, setIsSubjectManagerOpen] = useState(false);
   const [importTargetEdital, setImportTargetEdital] = useState<Edital | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isCronogramaManagerOpen, setIsCronogramaManagerOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -1352,12 +1354,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   // Import points to specific schedule
   const handleImportPointsToSchedule = useCallback((
     points: PontoEstudo[],
-    destination: {
-      type: 'new_cronograma' | 'append_current' | 'replace_current';
-      newCronogramaNome?: string;
-      newCronogramaEditalId?: string;
-      targetCronogramaId?: string;
-    }
+    destination: ImportScheduleDestination
   ) => {
     setState(prev => {
       let targetCronId = destination.targetCronogramaId || prev.activeCronogramaId;
@@ -1369,32 +1366,42 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         const newCro: Cronograma = {
           id: newId,
           nome: destination.newCronogramaNome || 'Novo Cronograma',
+          descricao: destination.newCronogramaDescricao || undefined,
+          dataProva: destination.newCronogramaDataProva || undefined,
           editalId: destination.newCronogramaEditalId || undefined,
-          cor: '#3b82f6',
+          cor: destination.newCronogramaCor || COLOR_PALETTE[nextCronogramas.length % COLOR_PALETTE.length],
           createdAt: Date.now()
         };
         nextCronogramas.push(newCro);
       }
 
-      const newPoints: PontoEstudo[] = points.map((item, idx) => ({
-        id: item.id || (uid() + idx),
-        cronogramaId: targetCronId,
-        data: item.data || '',
-        materia: item.materia || 'Geral',
-        titulo: item.titulo || 'Tópico de Estudo',
-        tipoEstudo: item.tipoEstudo || 'doutrina',
-        artigosLei: item.artigosLei || '',
-        jurisprudenciaRef: item.jurisprudenciaRef || '',
-        notas: item.notas || '',
-        lido: item.lido || false,
-        qFeitas: item.qFeitas || false,
-        qTotal: item.qTotal || '',
-        qAcertos: item.qAcertos || '',
-        dif: item.dif || null,
-        showNotes: Boolean(item.notas),
-        createdAt: item.createdAt || Date.now(),
-        updatedAt: item.updatedAt || Date.now()
-      }));
+      const newPoints: PontoEstudo[] = points.map((item, idx) => {
+        const difAuto = item.dif || calcularDificuldadeAutomatica({ qAcertos: item.qAcertos, qTotal: item.qTotal });
+        return {
+          id: item.id || (uid() + idx),
+          cronogramaId: targetCronId,
+          data: item.data || '',
+          ...(item.datas && item.datas.length > 1 ? { datas: item.datas } : {}),
+          materia: item.materia || 'Geral',
+          titulo: item.titulo || 'Tópico de Estudo',
+          tipoEstudo: item.tipoEstudo || 'doutrina',
+          artigosLei: item.artigosLei || '',
+          jurisprudenciaRef: item.jurisprudenciaRef || '',
+          notas: item.notas || '',
+          lido: Boolean(item.lido),
+          qFeitas: Boolean(item.qFeitas),
+          qTotal: item.qTotal ?? '',
+          qAcertos: item.qAcertos ?? '',
+          dif: difAuto,
+          ...(item.historicoQuestoes && item.historicoQuestoes.length > 0 ? { historicoQuestoes: item.historicoQuestoes } : {}),
+          ...(item.revisoesEspacadas && item.revisoesEspacadas.length > 0 ? { revisoesEspacadas: item.revisoesEspacadas } : {}),
+          ...(item.subTopicos && item.subTopicos.length > 0 ? { subTopicos: item.subTopicos } : {}),
+          ...(typeof item.ordem === 'number' ? { ordem: item.ordem } : {}),
+          showNotes: Boolean(item.notas),
+          createdAt: item.createdAt || Date.now(),
+          updatedAt: item.updatedAt || Date.now()
+        };
+      });
 
       let nextPontos = [...prev.pontos];
       if (destination.type === 'replace_current') {
@@ -1403,11 +1410,20 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       }
       nextPontos.push(...newPoints);
 
-      // Collect new subject colors if any
+      // Collect new subject colors (using imported colors or distinct palette colors)
       const nextColors = { ...prev.materiasCores };
+      if (destination.materiasCores) {
+        Object.entries(destination.materiasCores).forEach(([mat, cor]) => {
+          if (mat && cor && !nextColors[mat]) {
+            nextColors[mat] = cor;
+          }
+        });
+      }
+      let colorCursor = Object.keys(nextColors).length;
       newPoints.forEach(p => {
         if (!nextColors[p.materia]) {
-          nextColors[p.materia] = '#52525b';
+          nextColors[p.materia] = COLOR_PALETTE[colorCursor % COLOR_PALETTE.length];
+          colorCursor++;
         }
       });
 
@@ -1420,6 +1436,9 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         ui: { ...prev.ui, activeTab: 'pontos' }
       };
     });
+
+    setToastNotification(`${points.length} ${points.length === 1 ? 'card importado' : 'cards importados'} com sucesso!`);
+    setTimeout(() => setToastNotification(null), 3500);
   }, []);
 
   return (
@@ -1454,7 +1473,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           theme={theme}
           onThemeChange={setTheme}
           onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
-          onExport={() => exportBackup(state)}
+          onExport={() => setIsExportModalOpen(true)}
           onOpenImport={() => {
             setImportTargetEdital(null);
             setIsImportModalOpen(true);
@@ -1719,17 +1738,17 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
             </span>
             <div className="flex items-center gap-3">
               <button
-                onClick={() => exportBackup(state)}
+                onClick={() => setIsExportModalOpen(true)}
                 className="text-zinc-900 hover:underline font-semibold cursor-pointer"
               >
-                Exportar Backup (JSON)
+                Exportar (MD / JSON)
               </button>
               <span>•</span>
               <button
                 onClick={() => setIsImportModalOpen(true)}
                 className="text-zinc-600 hover:text-zinc-900 cursor-pointer"
               >
-                Alimentar / Importar
+                Importar Cronograma
               </button>
             </div>
           </div>
@@ -1883,8 +1902,26 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         activeCronogramaId={state.activeCronogramaId}
         editais={state.editais}
         targetEdital={importTargetEdital}
-        onImportFullBackup={(newState) => setState(newState)}
+        onImportFullBackup={(newState) => {
+          setState(newState);
+          setToastNotification('Backup completo restaurado com sucesso!');
+          setTimeout(() => setToastNotification(null), 3500);
+        }}
         onImportPointsToSchedule={handleImportPointsToSchedule}
+      />
+
+      <ExportScheduleModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        state={state}
+        filteredPontos={filteredPontos}
+        hasActiveFilters={
+          Boolean(search.trim()) ||
+          selectedMateria !== 'todas' ||
+          tipoEstudoFilter !== 'todos' ||
+          statusFilter !== 'todos' ||
+          diffFilter !== 'todas'
+        }
       />
 
       {/* Bulk Edit Modal for Types */}
