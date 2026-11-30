@@ -1649,9 +1649,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           state.ui.activeTab === 'organizacao_semanal' ||
           (state.ui.activeTab === 'pontos' && state.ui.view === 'calendario')
             ? 'max-w-none'
-            : state.ui.activeTab === 'pontos'
-              ? 'max-w-6xl'
-              : 'max-w-6xl mx-auto'
+            : 'max-w-6xl mx-auto'
         }`}>
           {/* TAB 1: Pontos de Estudo (Cronograma) */}
           {state.ui.activeTab === 'pontos' && (
