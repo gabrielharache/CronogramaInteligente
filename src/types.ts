@@ -90,7 +90,47 @@ export interface Edital {
 }
 
 export type ViewMode = 'semanal' | 'calendario' | 'materias';
-export type TabMode = 'pontos' | 'organizacao_semanal' | 'foco' | 'revisao' | 'editais' | 'desempenho';
+export type TabMode =
+  | 'pontos'
+  | 'organizacao_semanal'
+  | 'foco'
+  | 'revisao'
+  | 'caderno_erros'
+  | 'editais'
+  | 'desempenho';
+
+export type PrioridadeErro = 'alta' | 'media' | 'baixa';
+
+export type OrigemErro =
+  | 'desconhecimento'
+  | 'confusao_conceitos'
+  | 'esquecimento'
+  | 'interpretacao'
+  | 'falta_atencao'
+  | 'nao_classificado';
+
+export interface ErroEstudo {
+  id: string;
+  cronogramaId?: string;
+  pontoId?: string;
+  materia: string;
+  topico: string;
+  enunciado: string;
+  correcao: string;
+  imagemEnunciado?: string;
+  imagemCorrecao?: string;
+  banca?: string;
+  fonte?: string;
+  prioridade: PrioridadeErro;
+  origem: OrigemErro;
+  superado: boolean;
+  superadoEm?: string; // YYYY-MM-DD
+  data: string; // YYYY-MM-DD
+  revisoesFeitas?: number;
+  ultimaRevisaoEm?: string; // YYYY-MM-DD
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type CategoriaHorario = 'estudo' | 'trabalho' | 'afazeres';
 
@@ -131,6 +171,7 @@ export interface AppState {
   materiasCores: Record<string, string>;
   gradeSemanal?: BlocoHorario[];
   sessoesEstudo?: SessaoEstudo[];
+  cadernoErros?: ErroEstudo[];
   materiaOrder?: string[];
   ui: {
     view: ViewMode;

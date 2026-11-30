@@ -36,7 +36,8 @@ import {
   TrendingUp,
   RotateCcw,
   Plus,
-  CalendarClock
+  CalendarClock,
+  BookX
 } from 'lucide-react';
 
 export type DetailDrawerTab = 'resumo' | 'checklist' | 'questoes' | 'revisoes';
@@ -53,6 +54,7 @@ interface DetailPontoModalProps {
   onDuplicatePonto?: (ponto: PontoEstudo) => void;
   onSplitPonto?: (ponto: PontoEstudo) => void;
   onStartFocus?: (ponto: PontoEstudo) => void;
+  onRegisterErrorForPonto?: (ponto: PontoEstudo) => void;
 }
 
 export const DetailPontoModal: React.FC<DetailPontoModalProps> = ({
@@ -66,7 +68,8 @@ export const DetailPontoModal: React.FC<DetailPontoModalProps> = ({
   onEditPonto,
   onDuplicatePonto,
   onSplitPonto,
-  onStartFocus
+  onStartFocus,
+  onRegisterErrorForPonto
 }) => {
   const [activeTab, setActiveTab] = useState<DetailDrawerTab>(initialTab);
   const [copiedNote, setCopiedNote] = useState(false);
@@ -784,14 +787,31 @@ export const DetailPontoModal: React.FC<DetailPontoModalProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingNewBatch((prev) => !prev)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{isAddingNewBatch ? 'Fechar' : 'Nova bateria'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onRegisterErrorForPonto && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onRegisterErrorForPonto(ponto);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-700 hover:text-zinc-900 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        title="Registrar questão errada no Caderno de Erros"
+                      >
+                        <BookX className="w-3.5 h-3.5" />
+                        <span>Registrar erro</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingNewBatch((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isAddingNewBatch ? 'Fechar' : 'Nova bateria'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {isAddingNewBatch && (

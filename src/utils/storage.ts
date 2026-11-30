@@ -1,4 +1,4 @@
-import { AppState, PontoEstudo, Edital, Cronograma, BlocoHorario, SessaoEstudo } from '../types';
+import { AppState, PontoEstudo, Edital, Cronograma, BlocoHorario, SessaoEstudo, ErroEstudo } from '../types';
 import { DEFAULT_SUBJECT_COLORS, RAW_SEED_PONTOS, RAW_SEED_EDITAIS, DEFAULT_CRONOGRAMAS } from '../data/seed';
 import { uid } from './helpers';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -166,6 +166,113 @@ export function getDefaultSessoesEstudo(): SessaoEstudo[] {
   ];
 }
 
+export function getDefaultCadernoErros(): ErroEstudo[] {
+  const agora = Date.now();
+  return [
+    {
+      id: 'erro-seed-1',
+      cronogramaId: 'cronograma-geral',
+      materia: 'Constitucional',
+      topico: 'Controle de Constitucionalidade e Processo Legislativo',
+      enunciado:
+        'Nos termos da Constituição Federal, o Presidente da República, ao vetar projeto de lei, no todo ou em parte, deverá fazê-lo no prazo de ___ e comunicar os motivos ao Presidente do Senado em ___.',
+      correcao:
+        'Quinze dias úteis (prazo para vetar) e quarenta e oito horas (prazo para comunicar os motivos do veto ao Presidente do Senado) — Art. 66, § 1º, CF/88. Pegadinha recorrente: a banca troca "dias úteis" por "dias corridos".',
+      banca: 'FGV',
+      fonte: 'Art. 66, § 1º, CF/88',
+      prioridade: 'alta',
+      origem: 'esquecimento',
+      superado: false,
+      data: '2026-11-12',
+      revisoesFeitas: 1,
+      ultimaRevisaoEm: '2026-11-18',
+      createdAt: agora - 86400000 * 14,
+      updatedAt: agora - 86400000 * 8
+    },
+    {
+      id: 'erro-seed-2',
+      cronogramaId: 'cronograma-geral',
+      materia: 'Constitucional',
+      topico: 'Direitos e Deveres Individuais (Art. 5º)',
+      enunciado:
+        'A casa é asilo inviolável do indivíduo, ninguém nela podendo penetrar sem consentimento do morador. Em qual hipótese exige-se que o ingresso ocorra apenas durante o dia?',
+      correcao:
+        'Somente por determinação judicial (Art. 5º, XI, CF/88). Nos casos de flagrante delito, desastre ou para prestar socorro, o ingresso é permitido a qualquer hora do dia ou da noite.',
+      banca: 'Cebraspe',
+      fonte: 'Art. 5º, XI, CF/88',
+      prioridade: 'media',
+      origem: 'confusao_conceitos',
+      superado: true,
+      superadoEm: '2026-11-22',
+      data: '2026-11-10',
+      revisoesFeitas: 3,
+      ultimaRevisaoEm: '2026-11-22',
+      createdAt: agora - 86400000 * 16,
+      updatedAt: agora - 86400000 * 4
+    },
+    {
+      id: 'erro-seed-3',
+      cronogramaId: 'cronograma-geral',
+      materia: 'Administrativo',
+      topico: 'Organização Administrativa (Desconcentração x Descentralização)',
+      enunciado:
+        'A criação de uma autarquia por lei específica para executar atividade típica de Estado configura fenômeno de desconcentração administrativa?',
+      correcao:
+        'Errado. Trata-se de DESCENTRALIZAÇÃO por outorga (ou por serviços): cria-se nova pessoa jurídica com patrimônio próprio e controle finalístico (vinculação), não hierarquia. Desconcentração ocorre internamente na mesma pessoa jurídica (criação de órgãos).',
+      banca: 'Cebraspe',
+      fonte: 'Doutrina · Di Pietro',
+      prioridade: 'alta',
+      origem: 'confusao_conceitos',
+      superado: false,
+      data: '2026-11-15',
+      revisoesFeitas: 0,
+      createdAt: agora - 86400000 * 11,
+      updatedAt: agora - 86400000 * 11
+    },
+    {
+      id: 'erro-seed-4',
+      cronogramaId: 'cronograma-geral',
+      materia: 'Processo Civil',
+      topico: 'Normas Fundamentais e Princípios Processuais',
+      enunciado:
+        'No CPC/2015, o juiz pode decidir com base em fundamento de ordem pública sem dar oportunidade prévia de manifestação às partes?',
+      correcao:
+        'Não! Pelo princípio da vedação à decisão surpresa (Art. 10 do CPC), o juiz não pode decidir, em grau algum de jurisdição, com base em fundamento a respeito do qual não se tenha dado às partes oportunidade de se manifestar, ainda que se trate de matéria sobre a qual deva decidir de ofício.',
+      banca: 'FCC',
+      fonte: 'Art. 10, CPC/2015',
+      prioridade: 'alta',
+      origem: 'desconhecimento',
+      superado: false,
+      data: '2026-11-19',
+      revisoesFeitas: 1,
+      ultimaRevisaoEm: '2026-11-24',
+      createdAt: agora - 86400000 * 7,
+      updatedAt: agora - 86400000 * 3
+    },
+    {
+      id: 'erro-seed-5',
+      cronogramaId: 'cronograma-geral',
+      materia: 'Civil',
+      topico: 'LINDB - Vigência e Aplicação da Lei',
+      enunciado:
+        'Salvo disposição contrária, a lei brasileira começa a vigorar em todo o país e nos Estados estrangeiros, quando admitida, em quais prazos após oficialmente publicada?',
+      correcao:
+        'No Brasil: 45 dias depois de oficialmente publicada (Art. 1º, caput, LINDB). Nos Estados estrangeiros: 3 meses depois de oficialmente publicada (Art. 1º, § 1º, LINDB). Atenção: 3 meses não equivale a 90 dias literais em questões literais de lei seca!',
+      banca: 'Vunesp',
+      fonte: 'Art. 1º, LINDB',
+      prioridade: 'baixa',
+      origem: 'interpretacao',
+      superado: true,
+      superadoEm: '2026-11-26',
+      data: '2026-11-17',
+      revisoesFeitas: 2,
+      ultimaRevisaoEm: '2026-11-26',
+      createdAt: agora - 86400000 * 9,
+      updatedAt: agora - 86400000 * 2
+    }
+  ];
+}
+
 // Cronograma totalmente vazio para novos usuários cadastrados
 export function getEmptyUserState(): AppState {
   const defaultCronograma: Cronograma = {
@@ -184,13 +291,14 @@ export function getEmptyUserState(): AppState {
     materiasCores: {},
     gradeSemanal: [],
     sessoesEstudo: [],
+    cadernoErros: [],
     ui: {
       view: 'semanal',
       activeTab: 'pontos',
       tipoEstudoFilter: 'todos',
       sidebarCollapsed: false
     },
-    migs: ['v4-visual-identity', 'v3-multi-cronogramas', 'v5-weekly-focus']
+    migs: ['v4-visual-identity', 'v3-multi-cronogramas', 'v5-weekly-focus', 'v6-caderno-erros']
   };
 }
 
@@ -232,13 +340,14 @@ export function getInitialState(): AppState {
     materiasCores: { ...DEFAULT_SUBJECT_COLORS },
     gradeSemanal: getDefaultGradeSemanal(),
     sessoesEstudo: getDefaultSessoesEstudo(),
+    cadernoErros: getDefaultCadernoErros(),
     ui: {
       view: 'semanal',
       activeTab: 'pontos',
       tipoEstudoFilter: 'todos',
       sidebarCollapsed: false
     },
-    migs: ['v4-visual-identity', 'v5-weekly-focus']
+    migs: ['v4-visual-identity', 'v5-weekly-focus', 'v6-caderno-erros']
   };
 }
 
@@ -359,6 +468,10 @@ export function validateState(parsed: any, fallbackToEmpty = false): AppState {
     };
   });
 
+  const cadernoErros: ErroEstudo[] = Array.isArray(parsed.cadernoErros)
+    ? parsed.cadernoErros
+    : (fallbackToEmpty ? [] : getDefaultCadernoErros());
+
   const ui = {
     view: parsed.ui?.view || 'semanal',
     activeTab: parsed.ui?.activeTab || 'pontos',
@@ -375,9 +488,10 @@ export function validateState(parsed: any, fallbackToEmpty = false): AppState {
     materiasCores,
     gradeSemanal,
     sessoesEstudo,
+    cadernoErros,
     materiaOrder,
     ui,
-    migs: ['v4-user-isolated', 'v5-weekly-focus']
+    migs: ['v4-user-isolated', 'v5-weekly-focus', 'v6-caderno-erros']
   };
 }
 

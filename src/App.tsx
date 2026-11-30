@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { AppState, PontoEstudo, Edital, EditalStatus, TabMode, ViewMode, TipoEstudo, Cronograma, BlocoHorario, SessaoEstudo } from './types';
+import { AppState, PontoEstudo, Edital, EditalStatus, TabMode, ViewMode, TipoEstudo, Cronograma, BlocoHorario, SessaoEstudo, ErroEstudo } from './types';
 import { 
   loadLocalUserState, 
   fetchUserState, 
@@ -28,6 +28,7 @@ import { FocusTimerView } from './components/FocusTimerView';
 import { EditaisView } from './components/EditaisView';
 import { PerformanceView } from './components/PerformanceView';
 import { RevisaoView } from './components/RevisaoView';
+import { CadernoErrosView } from './components/CadernoErrosView';
 
 // Modals
 import { PontoModal } from './components/modals/PontoModal';
@@ -43,6 +44,7 @@ import { ExamDateModal } from './components/modals/ExamDateModal';
 import { FocusDurationModal } from './components/modals/FocusDurationModal';
 import { SplitPontoModal } from './components/modals/SplitPontoModal';
 import { BulkEditModal } from './components/modals/BulkEditModal';
+import { ErroModal, ErroFormPayload, ErroPrefillContext } from './components/modals/ErroModal';
 
 interface CronogramaDashboardProps {
   userId?: string;
@@ -101,6 +103,11 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
   const [bulkEditInitialSelection, setBulkEditInitialSelection] = useState<string[]>([]);
   const [toastNotification, setToastNotification] = useState<string | null>(null);
+
+  // Caderno de Erros modal states
+  const [isErroModalOpen, setIsErroModalOpen] = useState(false);
+  const [editingErro, setEditingErro] = useState<ErroEstudo | null>(null);
+  const [erroPrefill, setErroPrefill] = useState<ErroPrefillContext | null>(null);
 
   // Focus configuration states
   const [focusTargetPonto, setFocusTargetPonto] = useState<PontoEstudo | null>(null);
@@ -389,6 +396,15 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     }
     return pts.filter(p => p.cronogramaId === state.activeCronogramaId);
   }, [state?.pontos, state?.activeCronogramaId]);
+
+  // Filter errors belonging to active schedule (or all if activeCronogramaId === 'all')
+  const activeScheduleErros = useMemo(() => {
+    const list = state?.cadernoErros || [];
+    if (!state?.activeCronogramaId || state.activeCronogramaId === 'all') {
+      return list;
+    }
+    return list.filter(e => !e.cronogramaId || e.cronogramaId === state.activeCronogramaId);
+  }, [state?.cadernoErros, state?.activeCronogramaId]);
 
   // Unique list of subjects in the active schedule
   const materias = useMemo(() => {
@@ -1368,12 +1384,119 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         return p;
       });
 
+      const nextErros = (prev.cadernoErros || []).map(e =>
+        e.materia === antigoNome ? { ...e, materia: novoNome, updatedAt: Date.now() } : e
+      );
+
       return {
         ...prev,
         pontos: nextPoints,
+        cadernoErros: nextErros,
         materiasCores: nextColors
       };
     });
+  }, []);
+
+  // Caderno de Erros Operations
+  const handleOpenNewErro = useCallback((prefill?: ErroPrefillContext) => {
+    setEditingErro(null);
+    setErroPrefill(prefill || null);
+    setIsErroModalOpen(true);
+  }, []);
+
+  const handleEditErro = useCallback((erro: ErroEstudo) => {
+    setEditingErro(erro);
+    setErroPrefill(null);
+    setIsErroModalOpen(true);
+  }, []);
+
+  const handleSaveErro = useCallback((payload: ErroFormPayload) => {
+    setState(prev => {
+      const currentErros = prev.cadernoErros || [];
+      const assignedCronogramaId =
+        payload.cronogramaId ||
+        (prev.activeCronogramaId !== 'all'
+          ? prev.activeCronogramaId
+          : prev.cronogramas[0]?.id || 'cronograma-principal');
+
+      const nextColors = { ...prev.materiasCores };
+      if (payload.materia && !nextColors[payload.materia]) {
+        nextColors[payload.materia] =
+          COLOR_PALETTE[Object.keys(nextColors).length % COLOR_PALETTE.length];
+      }
+
+      if (payload.id) {
+        const nextErros = currentErros.map(e =>
+          e.id === payload.id
+            ? {
+                ...e,
+                cronogramaId: assignedCronogramaId,
+                pontoId: payload.pontoId,
+                materia: payload.materia,
+                topico: payload.topico,
+                enunciado: payload.enunciado,
+                correcao: payload.correcao,
+                imagemEnunciado: payload.imagemEnunciado,
+                imagemCorrecao: payload.imagemCorrecao,
+                banca: payload.banca,
+                fonte: payload.fonte,
+                prioridade: payload.prioridade,
+                origem: payload.origem,
+                data: payload.data,
+                updatedAt: Date.now()
+              }
+            : e
+        );
+        return { ...prev, cadernoErros: nextErros, materiasCores: nextColors };
+      } else {
+        const novoErro: ErroEstudo = {
+          id: `erro-${uid()}`,
+          cronogramaId: assignedCronogramaId,
+          pontoId: payload.pontoId,
+          materia: payload.materia,
+          topico: payload.topico,
+          enunciado: payload.enunciado,
+          correcao: payload.correcao,
+          imagemEnunciado: payload.imagemEnunciado,
+          imagemCorrecao: payload.imagemCorrecao,
+          banca: payload.banca,
+          fonte: payload.fonte,
+          prioridade: payload.prioridade,
+          origem: payload.origem,
+          data: payload.data,
+          superado: false,
+          revisoesFeitas: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
+        return {
+          ...prev,
+          cadernoErros: [novoErro, ...currentErros],
+          materiasCores: nextColors
+        };
+      }
+    });
+
+    setToastNotification(
+      payload.id ? 'Erro atualizado no caderno.' : 'Erro registrado no Caderno de Erros.'
+    );
+    setTimeout(() => setToastNotification(null), 3000);
+  }, []);
+
+  const handleUpdateErro = useCallback((id: string, updated: Partial<ErroEstudo>) => {
+    setState(prev => ({
+      ...prev,
+      cadernoErros: (prev.cadernoErros || []).map(e =>
+        e.id === id ? { ...e, ...updated, updatedAt: Date.now() } : e
+      )
+    }));
+  }, []);
+
+  const handleDeleteErro = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      cadernoErros: (prev.cadernoErros || []).filter(e => e.id !== id)
+    }));
   }, []);
 
   // Import points to specific schedule
@@ -1521,11 +1644,14 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
         />
 
-        {/* Main Content Area (Single clean column — no double sidebar squeeze) */}
-        <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 ${
-          state.ui.activeTab === 'organizacao_semanal'
+        {/* Main Content Area (Single clean column — full width for wide schedule/calendar views) */}
+        <main className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 ${
+          state.ui.activeTab === 'organizacao_semanal' ||
+          (state.ui.activeTab === 'pontos' && state.ui.view === 'calendario')
             ? 'max-w-none'
-            : 'max-w-6xl'
+            : state.ui.activeTab === 'pontos'
+              ? 'max-w-6xl'
+              : 'max-w-6xl mx-auto'
         }`}>
           {/* TAB 1: Pontos de Estudo (Cronograma) */}
           {state.ui.activeTab === 'pontos' && (
@@ -1623,6 +1749,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
                   activeCronogramaId={state.activeCronogramaId}
                   onOpenExamDateModal={() => setIsExamDateModalOpen(true)}
                   onStartFocus={handleStartFocus}
+                  isWideMode={isSidebarCollapsed}
+                  onToggleWideMode={() => setIsSidebarCollapsed(prev => !prev)}
                 />
               )}
 
@@ -1705,6 +1833,22 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
               }}
               onDuplicatePonto={handleDuplicatePonto}
               onUpdatePonto={handleUpdatePonto}
+            />
+          )}
+
+          {/* TAB: Caderno de Erros */}
+          {state.ui.activeTab === 'caderno_erros' && (
+            <CadernoErrosView
+              erros={activeScheduleErros}
+              pontos={activeSchedulePoints}
+              materias={materias}
+              materiasCores={state.materiasCores}
+              onNewErro={handleOpenNewErro}
+              onEditErro={handleEditErro}
+              onUpdateErro={handleUpdateErro}
+              onDeleteErro={handleDeleteErro}
+              onUpdatePonto={handleUpdatePonto}
+              onOpenPonto={(p) => handleOpenDetailDrawer(p, 'resumo')}
             />
           )}
 
@@ -1858,6 +2002,28 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           setIsSplitModalOpen(true);
         }}
         onStartFocus={handleStartFocus}
+        onRegisterErrorForPonto={(p) =>
+          handleOpenNewErro({
+            materia: p.materia,
+            topico: p.titulo,
+            pontoId: p.id,
+            cronogramaId: p.cronogramaId
+          })
+        }
+      />
+
+      <ErroModal
+        isOpen={isErroModalOpen}
+        onClose={() => {
+          setIsErroModalOpen(false);
+          setEditingErro(null);
+          setErroPrefill(null);
+        }}
+        erro={editingErro}
+        prefill={erroPrefill}
+        materias={materias}
+        pontos={activeSchedulePoints}
+        onSave={handleSaveErro}
       />
 
       <SplitPontoModal

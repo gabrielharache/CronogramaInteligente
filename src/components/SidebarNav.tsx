@@ -24,7 +24,8 @@ import {
   Palette,
   Layers,
   Upload,
-  Download
+  Download,
+  BookX
 } from 'lucide-react';
 
 interface SidebarNavProps {
@@ -178,6 +179,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
   const revisionCount = spacedPendingToday > 0 ? spacedPendingToday : radarCriticalCount;
 
+  const cadernoErros = state?.cadernoErros || [];
+  const activeErrorsCount = cadernoErros.filter(
+    (e) =>
+      !e.superado &&
+      (activeCronogramaId === 'all' || !e.cronogramaId || e.cronogramaId === activeCronogramaId)
+  ).length;
+
   const navItems: Array<{
     id: TabMode;
     label: string;
@@ -209,6 +217,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       label: 'Revisões',
       icon: Flame,
       meta: revisionCount > 0 ? String(revisionCount) : undefined
+    },
+    {
+      id: 'caderno_erros',
+      label: 'Caderno de Erros',
+      icon: BookX,
+      meta: activeErrorsCount > 0 ? String(activeErrorsCount) : undefined
     },
     {
       id: 'editais',

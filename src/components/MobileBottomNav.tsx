@@ -36,7 +36,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     { id: 'menu', label: 'Mais', icon: Menu }
   ];
 
-  const isMenuTabActive = activeTab === 'organizacao_semanal' || activeTab === 'editais';
+  const isMenuTabActive =
+    activeTab === 'organizacao_semanal' ||
+    activeTab === 'editais' ||
+    activeTab === 'caderno_erros';
 
   return (
     <nav

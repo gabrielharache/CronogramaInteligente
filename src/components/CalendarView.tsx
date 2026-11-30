@@ -51,6 +51,8 @@ interface CalendarViewProps {
   activeCronogramaId?: string;
   onOpenExamDateModal?: () => void;
   onStartFocus?: (ponto: PontoEstudo) => void;
+  isWideMode?: boolean;
+  onToggleWideMode?: () => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -67,7 +69,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   editais = [],
   activeCronogramaId = 'all',
   onOpenExamDateModal,
-  onStartFocus
+  onStartFocus,
+  isWideMode,
+  onToggleWideMode
 }) => {
   const hoje = hojeStr();
   const currentYearMonth = hoje.slice(0, 7);
@@ -392,10 +396,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setSelectedPointIds(new Set());
   };
 
-  const renderInteractiveTipoBadge = (p: PontoEstudo) => {
+  const renderInteractiveTipoBadge = (p: PontoEstudo, options?: { hoverOnly?: boolean }) => {
     const tipo = p.tipoEstudo || 'doutrina';
     const cfg = getTipoEstudoConfig(tipo);
     const isOpen = openTypeMenuId === p.id;
+    const hoverOnly = Boolean(options?.hoverOnly);
 
     const handleChangeTipo = (e: React.MouseEvent, novoTipo: TipoEstudo) => {
       e.stopPropagation();
@@ -406,22 +411,39 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     };
 
     return (
-      <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={
+          hoverOnly
+            ? `absolute top-2 right-2 z-20 transition-opacity duration-150 ${
+                isOpen
+                  ? 'opacity-100'
+                  : 'opacity-0 group-hover/card:opacity-100 focus-within:opacity-100'
+              }`
+            : 'relative shrink-0'
+        }
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             setOpenTypeMenuId(isOpen ? null : p.id);
           }}
-          className="inline-flex items-center gap-1 p-1 hover:bg-zinc-100 rounded-md transition-colors cursor-pointer group"
+          className={`inline-flex items-center gap-1 rounded-md transition-colors cursor-pointer group ${
+            hoverOnly
+              ? 'px-1.5 py-0.5 bg-white/95 border border-zinc-200 shadow-2xs hover:border-zinc-300'
+              : 'px-1 py-0.5 hover:bg-zinc-100'
+          }`}
           title={`Tipo: ${cfg.label}. Clique para alterar.`}
         >
           {tipo === 'lei_seca' && <Scale className="w-3.5 h-3.5 text-[#71717A]" />}
           {tipo === 'jurisprudencia' && <Landmark className="w-3.5 h-3.5 text-[#8C1C2C]" />}
           {tipo === 'doutrina' && <BookOpen className="w-3.5 h-3.5 text-[#EA580C]" />}
-          <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-tight hidden sm:inline">
-            {cfg.shortLabel}
-          </span>
+          {!hoverOnly && (
+            <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-tight">
+              {cfg.shortLabel}
+            </span>
+          )}
           <ChevronDown className="w-2.5 h-2.5 text-zinc-400 group-hover:text-zinc-600 transition-colors" />
         </button>
 
@@ -498,72 +520,67 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       <div 
         key={ym} 
         id={`cal-month-${ym}`}
-        className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-6 shadow-2xs space-y-4"
+        className="bg-white border border-zinc-200 rounded-xl p-3 sm:p-4 lg:p-5 space-y-3.5"
       >
         {/* Month Header Banner */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-zinc-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center font-bold text-base shadow-2xs">
-              {monthStr}
-            </div>
-            <div>
-              <h3 className="font-sans font-bold text-xl sm:text-2xl text-zinc-900 tracking-tight">
-                {MESES_PT[month - 1]} {year}
-              </h3>
-              <p className="text-xs text-zinc-500">
-                {monthTotalPoints === 0 
-                  ? 'Nenhum tópico agendado neste mês' 
-                  : `${monthTotalPoints} ${monthTotalPoints === 1 ? 'tópico de estudo programado' : 'tópicos de estudo programados'}`}
-              </p>
-            </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+          <div className="flex items-baseline gap-2.5 flex-wrap">
+            <h3 className="font-serif font-bold text-xl sm:text-2xl text-zinc-900 tracking-tight">
+              {MESES_PT[month - 1]} {year}
+            </h3>
+            <span className="text-xs text-zinc-500 tabular-nums">
+              {monthTotalPoints === 0 
+                ? 'Nenhum tópico agendado' 
+                : `${monthTotalPoints} ${monthTotalPoints === 1 ? 'tópico' : 'tópicos'}`}
+            </span>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            {monthTotalPoints > 0 && (
-              <div className="flex items-center gap-2 bg-zinc-50 border border-zinc-200/80 px-3 py-1.5 rounded-lg text-xs">
-                <span className="text-zinc-600 font-medium">Progresso do mês:</span>
-                <span className="font-bold text-zinc-900">{monthDonePoints}/{monthTotalPoints} ({monthPct}%)</span>
-                <div className="w-16 h-2 bg-zinc-200 rounded-full overflow-hidden ml-1">
-                  <div 
-                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
-                    style={{ width: `${monthPct}%` }}
-                  />
-                </div>
+          {monthTotalPoints > 0 && (
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="text-zinc-500">Concluídos</span>
+              <span className="font-mono font-semibold text-zinc-900 tabular-nums">
+                {monthDonePoints}/{monthTotalPoints} ({monthPct}%)
+              </span>
+              <div className="w-20 h-1.5 bg-zinc-200/80 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                  style={{ width: `${monthPct}%` }}
+                />
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
-        {/* Scrollable container with min-width to ensure spacious calendar columns */}
-        <div className="overflow-x-auto pb-3 -mx-2 px-2 sm:mx-0 sm:px-0">
-          <div className="min-w-[1100px] w-full">
+        {/* Spacious Calendar Grid Container */}
+        <div className="overflow-x-auto pb-1">
+          <div className="min-w-[960px] w-full">
             {/* Weekday headers */}
-            <div className="grid grid-cols-7 gap-3 sm:gap-3.5 mb-3 text-center">
+            <div className="grid grid-cols-7 gap-2 xl:gap-2.5 mb-2 text-center">
               {weekDays.map((wd, index) => {
                 const isWeekend = index >= 5;
                 return (
                   <div 
                     key={wd.short} 
-                    className={`py-2.5 px-3 rounded-xl font-sans text-xs font-bold border transition-colors ${
+                    className={`py-2 px-2 rounded-lg font-sans text-[11px] font-semibold uppercase tracking-wider border ${
                       isWeekend 
-                        ? 'bg-zinc-100/80 text-zinc-600 border-zinc-200/70' 
-                        : 'bg-zinc-50 text-zinc-800 border-zinc-200/90'
+                        ? 'bg-zinc-50/70 text-zinc-400 border-zinc-200/60' 
+                        : 'bg-zinc-50 text-zinc-600 border-zinc-200/80'
                     }`}
                   >
-                    <span className="hidden sm:inline">{wd.label}</span>
-                    <span className="sm:hidden">{wd.short}</span>
+                    <span className="hidden lg:inline">{wd.label}</span>
+                    <span className="lg:hidden">{wd.short}</span>
                   </div>
                 );
               })}
             </div>
 
             {/* Calendar Days Grid */}
-            <div className="grid grid-cols-7 gap-3 sm:gap-3.5">
+            <div className="grid grid-cols-7 gap-2 xl:gap-2.5">
               {/* Empty days before month start */}
               {Array.from({ length: firstDayOfWeek }).map((_, i) => (
                 <div
                   key={`empty-${ym}-${i}`}
-                  className="min-h-[150px] bg-zinc-50/40 rounded-xl border border-dashed border-zinc-200/60 opacity-30 flex items-center justify-center text-zinc-300 select-none text-xs"
+                  className="min-h-[165px] xl:min-h-[185px] bg-zinc-50/30 rounded-xl border border-dashed border-zinc-200/60 opacity-40 select-none"
                 />
               ))}
 
@@ -587,16 +604,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     onDragOver={(e) => handleDragOver(e, dateStr)}
                     onDragLeave={() => setDragOverDate(null)}
                     onDrop={(e) => handleDrop(e, dateStr)}
-                    className={`min-h-[150px] sm:min-h-[175px] p-3 sm:p-3.5 rounded-xl border flex flex-col justify-between transition-all relative group ${
+                    className={`min-h-[165px] xl:min-h-[190px] p-2.5 xl:p-3 rounded-xl border flex flex-col justify-between transition-all relative group ${
                       isToday
-                        ? 'border-zinc-900 ring-2 ring-zinc-900/15 bg-white shadow-xs'
+                        ? 'border-zinc-900 ring-1 ring-zinc-900/15 bg-white'
                         : isDragOver
                         ? 'border-zinc-900 bg-zinc-100 ring-2 ring-zinc-400/30'
                         : hasActiveExam
-                        ? 'border-rose-400 bg-rose-50/10 shadow-3xs ring-2 ring-rose-300/30'
+                        ? 'border-rose-400 bg-rose-50/10 ring-1 ring-rose-300/30'
                         : allDone
                         ? 'border-emerald-200 bg-emerald-50/20 hover:border-emerald-300'
-                        : 'border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-2xs'
+                        : 'border-zinc-200 bg-white hover:border-zinc-300'
                     }`}
                   >
                     {/* Day Cell Header */}
@@ -883,7 +900,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   onSelectPonto(p);
                                 }
                               }}
-                              className={`p-2.5 rounded-lg border text-left transition-all shadow-2xs relative ${
+                              className={`group/card p-2.5 rounded-lg border text-left transition-all relative ${
                                 isBatchMode ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                               } ${cardBgClass} ${cardBorderClass} ${cardHoverClass} ${
                                 isSelected ? 'ring-2 ring-zinc-900 border-zinc-900 shadow-md scale-[1.01]' : ''
@@ -904,77 +921,84 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   normalizedMateria.startsWith('jurisprudencia');
                                 const isTipoLeiOuJurisp =
                                   p.tipoEstudo === 'lei_seca' || p.tipoEstudo === 'jurisprudencia';
-                                const showColoredTag =
-                                  !isMateriaLeiOuJurisp && !isTipoLeiOuJurisp;
+                                const isDoutrina = !isTipoLeiOuJurisp;
+                                const showColoredTag = !isMateriaLeiOuJurisp && isDoutrina;
                                 const hideSubjectName =
                                   isMateriaLeiOuJurisp && isTipoLeiOuJurisp;
 
                                 return (
-                                  <div
-                                    className={`flex items-center gap-1.5 mb-1.5 ${
-                                      hideSubjectName && !isBatchMode
-                                        ? 'justify-start'
-                                        : 'justify-between'
-                                    }`}
-                                  >
-                                    {(!hideSubjectName || isBatchMode) && (
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        {isBatchMode && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              toggleSelectPoint(p.id);
-                                            }}
-                                            className="p-0.5 rounded text-zinc-700 hover:text-black cursor-pointer shrink-0"
-                                          >
-                                            {isSelected ? (
-                                              <CheckSquare className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 text-white" />
-                                            ) : (
-                                              <Square className="w-3.5 h-3.5 text-zinc-400" />
-                                            )}
-                                          </button>
-                                        )}
+                                  <>
+                                    <div
+                                      className={`flex items-center gap-1.5 mb-1.5 ${
+                                        hideSubjectName && !isBatchMode
+                                          ? 'justify-start'
+                                          : 'justify-between'
+                                      }`}
+                                    >
+                                      {(!hideSubjectName || isBatchMode) && (
+                                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                          {isBatchMode && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                toggleSelectPoint(p.id);
+                                              }}
+                                              className="p-0.5 rounded text-zinc-700 hover:text-black cursor-pointer shrink-0"
+                                            >
+                                              {isSelected ? (
+                                                <CheckSquare className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 text-white" />
+                                              ) : (
+                                                <Square className="w-3.5 h-3.5 text-zinc-400" />
+                                              )}
+                                            </button>
+                                          )}
 
-                                        {!hideSubjectName &&
-                                          (showColoredTag ? (
-                                            <span
-                                              className="inline-block px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold leading-tight text-white truncate max-w-full"
-                                              style={{ backgroundColor: spineColor }}
-                                              title={p.materia}
-                                            >
-                                              {p.materia}
-                                            </span>
-                                          ) : (
-                                            <span
-                                              className="text-[10px] font-medium text-zinc-500 truncate"
-                                              title={p.materia}
-                                            >
-                                              {p.materia}
-                                            </span>
-                                          ))}
-                                      </div>
-                                    )}
-                                    {renderInteractiveTipoBadge(p)}
-                                  </div>
+                                          {!hideSubjectName &&
+                                            (showColoredTag ? (
+                                              <span
+                                                className="inline-block px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold leading-tight text-white truncate max-w-full"
+                                                style={{ backgroundColor: spineColor }}
+                                                title={p.materia}
+                                              >
+                                                {p.materia}
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className="text-[10.5px] font-medium text-zinc-500 truncate"
+                                                title={p.materia}
+                                              >
+                                                {p.materia}
+                                              </span>
+                                            ))}
+                                        </div>
+                                      )}
+
+                                      {/* Only show inline type badge for Lei Seca / Jurisprudência */}
+                                      {isTipoLeiOuJurisp && renderInteractiveTipoBadge(p)}
+                                    </div>
+
+                                    {/* For Doutrina cards, keep type switcher accessible on hover without taking etiqueta space */}
+                                    {isDoutrina && renderInteractiveTipoBadge(p, { hoverOnly: true })}
+                                  </>
                                 );
                               })()}
 
                               {/* Full Topic Title */}
-                              <div className={`font-medium text-xs text-zinc-900 leading-snug flex items-center flex-wrap gap-1 ${
+                              <div className={`font-medium text-[12.5px] text-zinc-900 leading-snug flex items-center flex-wrap gap-1 ${
                                 isDone ? 'line-through text-zinc-400' : ''
                               }`}>
                                 <span>{p.titulo}</span>
                                 {partStr && (
-                                  <span className="inline-flex items-center text-[9px] font-sans font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded-sm">
+                                  <span className="inline-flex items-center text-[9.5px] font-mono font-semibold text-zinc-500 bg-zinc-100 px-1 py-0.2 rounded-sm">
                                     {partStr}
                                   </span>
                                 )}
                               </div>
 
-                              {/* Quick Status toggles with icon-first compact styling */}
-                              <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-100 text-[10px]">
-                                <div className="flex items-center gap-1.5 flex-wrap">
+                              {/* Clean inline status toggles */}
+                              <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-100 text-[10.5px]">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -983,14 +1007,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         onUpdatePonto(p.id, { lido: !p.lido });
                                       }
                                     }}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
+                                    className={`inline-flex items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                                       p.lido
-                                        ? 'bg-emerald-100 text-emerald-800 font-semibold'
-                                        : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                                        ? 'text-emerald-700 font-semibold'
+                                        : 'text-zinc-500 hover:text-zinc-900'
                                     }`}
                                     title="Marcar leitura como feita/pendente"
                                   >
-                                    <span>{p.lido ? '✓' : '○'}</span>
+                                    <span
+                                      className={`w-3.5 h-3.5 rounded-[3px] border inline-flex items-center justify-center shrink-0 ${
+                                        p.lido
+                                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                                          : 'border-zinc-300 bg-white'
+                                      }`}
+                                    >
+                                      {p.lido && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                    </span>
                                     <span>Leitura</span>
                                   </button>
 
@@ -1002,14 +1034,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         onUpdatePonto(p.id, { qFeitas: !p.qFeitas });
                                       }
                                     }}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium text-[10px] transition-colors cursor-pointer ${
+                                    className={`inline-flex items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                                       p.qFeitas
-                                        ? 'bg-blue-100 text-blue-800 font-semibold'
-                                        : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                                        ? 'text-zinc-900 font-semibold'
+                                        : 'text-zinc-500 hover:text-zinc-900'
                                     }`}
                                     title="Marcar questões como feitas/pendentes"
                                   >
-                                    <span>{p.qFeitas ? '✓' : '○'}</span>
+                                    <span
+                                      className={`w-3.5 h-3.5 rounded-[3px] border inline-flex items-center justify-center shrink-0 ${
+                                        p.qFeitas
+                                          ? 'bg-zinc-900 border-zinc-900 text-white'
+                                          : 'border-zinc-300 bg-white'
+                                      }`}
+                                    >
+                                      {p.qFeitas && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                    </span>
                                     <span>Questões</span>
                                   </button>
                                 </div>
@@ -1021,11 +1061,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   const info = getDificuldadeInfo(difAuto);
                                   return (
                                     <span 
-                                      className={`inline-flex items-center gap-1 font-mono font-bold text-[10px] px-1.5 py-0.5 rounded border ${info.badgeClass}`}
+                                      className="font-mono font-semibold text-[10px] text-zinc-600 tabular-nums shrink-0"
                                       title={`Classificação: ${info.label} (${pct}%) — ${info.desc}`}
                                     >
-                                      <span className={`w-1.5 h-1.5 rounded-full ${info.dotColor}`} />
-                                      <span>{pct}%</span>
+                                      {pct}%
                                     </span>
                                   );
                                 })()}
@@ -1061,93 +1100,86 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     );
   };
 
+  const effectiveWideMode = isWideMode ?? isFullWidth;
+  const handleToggleWide = () => {
+    if (onToggleWideMode) {
+      onToggleWideMode();
+    } else {
+      setIsFullWidth((prev) => !prev);
+    }
+  };
+
   return (
-    <div className={`space-y-6 ${isFullWidth ? 'w-full' : ''}`}>
+    <div className="space-y-4 w-full">
       {/* Calendar Top Control Sticky Bar */}
-      <div className="sticky top-2 z-20 bg-white border border-zinc-200 rounded-xl p-3 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        {/* Left: View title & Mode selector */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="p-2 rounded-lg bg-zinc-900 text-white shadow-2xs">
-            <CalIcon className="w-4 h-4" />
+      <div className="sticky top-2 z-20 bg-white border border-zinc-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        {/* Left: Segmented View & Density Controls */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Display Mode Tabs: Mês a Mês vs Fluxo Contínuo */}
+          <div className="flex items-center gap-0.5 bg-zinc-100 p-0.5 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setDisplayMode('single')}
+              className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                displayMode === 'single'
+                  ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+            >
+              Mês a Mês
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('stream')}
+              className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                displayMode === 'stream'
+                  ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+            >
+              Fluxo Contínuo
+            </button>
           </div>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-sans font-bold text-base sm:text-lg text-zinc-900 leading-tight">
-                Visão de Calendário
-              </h2>
-              <span className="hidden sm:inline-block text-[11px] text-zinc-500 font-normal">
-                (Arraste tópicos entre os dias para reagendar)
-              </span>
-            </div>
-            
-            <div className="flex items-center gap-2 mt-1 flex-wrap">
-              {/* Display Mode Tabs: Mês Focado vs Fluxo Contínuo */}
-              <div className="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('single')}
-                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                    displayMode === 'single'
-                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                  }`}
-                >
-                  Mês a Mês
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('stream')}
-                  className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                    displayMode === 'stream'
-                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                  }`}
-                >
-                  Fluxo Contínuo
-                </button>
-              </div>
-
-              {/* Density Mode: Agrupado por Tipo vs Expandido */}
-              <div className="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
-                <button
-                  type="button"
-                  onClick={() => setCalendarDensity('grouped')}
-                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
-                    calendarDensity === 'grouped'
-                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                  }`}
-                  title="Agrupar cards por tipo (Lei Seca, Jurisprudência e Doutrina) para manter o calendário limpo"
-                >
-                  <Layers className="w-3.5 h-3.5 text-amber-700" />
-                  <span>Agrupado por Tipo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarDensity('detailed')}
-                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
-                    calendarDensity === 'detailed'
-                      ? 'bg-white text-zinc-900 font-bold shadow-3xs'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                  }`}
-                  title="Exibir todos os cards detalhados diretamente nas células do calendário"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>Expandido</span>
-                </button>
-              </div>
-            </div>
+          {/* Density Mode: Agrupado por Tipo vs Expandido */}
+          <div className="flex items-center gap-0.5 bg-zinc-100 p-0.5 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setCalendarDensity('grouped')}
+              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer whitespace-nowrap ${
+                calendarDensity === 'grouped'
+                  ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+              title="Agrupar cards por tipo (Lei Seca, Jurisprudência e Doutrina) para manter o calendário limpo"
+            >
+              <Layers className="w-3.5 h-3.5 text-zinc-500" />
+              <span>Agrupado</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarDensity('detailed')}
+              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer whitespace-nowrap ${
+                calendarDensity === 'detailed'
+                  ? 'bg-white text-zinc-900 font-semibold shadow-2xs'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+              title="Exibir todos os cards detalhados diretamente nas células do calendário"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-zinc-500" />
+              <span>Expandido</span>
+            </button>
           </div>
         </div>
 
         {/* Right Navigation & Quick Controls */}
         <div className="flex items-center gap-2 flex-wrap">
           {displayMode === 'single' && (
-            <div className="flex items-center bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
+            <div className="flex items-center bg-zinc-100 p-0.5 rounded-lg">
               <button
+                type="button"
                 onClick={handlePrevMonth}
-                className="p-1.5 hover:bg-white text-zinc-700 hover:text-zinc-900 rounded-md transition-colors"
+                className="p-1.5 hover:bg-white text-zinc-700 hover:text-zinc-900 rounded-md transition-colors cursor-pointer"
                 title="Mês anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -1171,8 +1203,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </select>
 
               <button
+                type="button"
                 onClick={handleNextMonth}
-                className="p-1.5 hover:bg-white text-zinc-700 hover:text-zinc-900 rounded-md transition-colors"
+                className="p-1.5 hover:bg-white text-zinc-700 hover:text-zinc-900 rounded-md transition-colors cursor-pointer"
                 title="Próximo mês"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -1181,8 +1214,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           )}
 
           <button
+            type="button"
             onClick={scrollToToday}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors shadow-2xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             title="Ir direto para a data de hoje"
           >
             <CalendarDays className="w-3.5 h-3.5" />
@@ -1192,32 +1226,39 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           {displayMode === 'stream' && (
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={handlePrependMonth}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
                 title="Carregar mês anterior no topo"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">+ Mês anterior</span>
+                <span className="hidden md:inline">Mês anterior</span>
               </button>
 
               <button
+                type="button"
                 onClick={handleAppendMonth}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
                 title="Carregar próximo mês abaixo"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">+ Próximo mês</span>
+                <span className="hidden md:inline">Próximo mês</span>
               </button>
             </div>
           )}
 
           <button
-            onClick={() => setIsFullWidth(!isFullWidth)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 rounded-lg border border-zinc-200 transition-colors cursor-pointer"
-            title={isFullWidth ? "Modo padrão" : "Expandir largura total"}
+            type="button"
+            onClick={handleToggleWide}
+            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+              effectiveWideMode
+                ? 'bg-zinc-900 text-white border-zinc-900'
+                : 'text-zinc-600 hover:text-zinc-900 bg-white hover:bg-zinc-50 border-zinc-200'
+            }`}
+            title={effectiveWideMode ? "Mostrar barra lateral" : "Recolher barra lateral para ampliar o calendário"}
           >
-            {isFullWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{isFullWidth ? 'Padrão' : 'Expandir'}</span>
+            {effectiveWideMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{effectiveWideMode ? 'Restaurar' : 'Tela ampla'}</span>
           </button>
         </div>
       </div>

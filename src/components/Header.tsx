@@ -148,6 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
     organizacao_semanal: 'Grade Semanal',
     foco: 'Modo Foco',
     revisao: 'Revisões',
+    caderno_erros: 'Caderno de Erros',
     editais: 'Editais',
     desempenho: 'Desempenho'
   };
@@ -313,7 +314,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Unified Compact Strip: Para Hoje + Progresso Geral (only on Cronograma tab) */}
       {activeTab === 'pontos' && (
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-1">
+        <div className="w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-5 pb-1">
           <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
             <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/80">
               {/* Left 8 cols: Meta de Hoje */}
