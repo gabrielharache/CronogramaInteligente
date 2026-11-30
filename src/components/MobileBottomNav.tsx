@@ -1,6 +1,6 @@
 import React from 'react';
 import { TabMode } from '../types';
-import { BookOpen, Clock, Flame, BarChart3, Menu } from 'lucide-react';
+import { Sun, BookOpen, Clock, ListChecks, Menu } from 'lucide-react';
 
 interface MobileBottomNavProps {
   activeTab: TabMode;
@@ -24,22 +24,24 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     badge?: string;
     isLive?: boolean;
   }> = [
-    { id: 'pontos', label: 'Cronograma', icon: BookOpen },
-    { id: 'foco', label: 'Foco', icon: Clock, isLive: isTimerRunning },
     {
-      id: 'revisao',
-      label: 'Revisões',
-      icon: Flame,
+      id: 'hoje',
+      label: 'Hoje',
+      icon: Sun,
       badge: revisionCount > 0 ? (revisionCount > 99 ? '99+' : String(revisionCount)) : undefined
     },
-    { id: 'desempenho', label: 'Desempenho', icon: BarChart3 },
+    { id: 'pontos', label: 'Cronograma', icon: BookOpen },
+    { id: 'foco', label: 'Foco', icon: Clock, isLive: isTimerRunning },
+    { id: 'simulados', label: 'Simulados', icon: ListChecks },
     { id: 'menu', label: 'Mais', icon: Menu }
   ];
 
   const isMenuTabActive =
     activeTab === 'organizacao_semanal' ||
+    activeTab === 'revisao' ||
+    activeTab === 'caderno_erros' ||
     activeTab === 'editais' ||
-    activeTab === 'caderno_erros';
+    activeTab === 'desempenho';
 
   return (
     <nav

@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Edital, EditalStatus, Cronograma, PontoEstudo } from '../types';
-import { calcularDiasRestantes, formatarDataBr, parseSmartEditalHierarchy, SmartEditalHierarchy } from '../utils/helpers';
+import { calcularDiasRestantes, formatarDataBr, SmartEditalHierarchy } from '../utils/helpers';
+import { parseEditalContentSafe } from '../utils/editalParser';
 import { 
-  FileText, 
   Calendar, 
   Clock, 
   Plus, 
@@ -13,10 +13,9 @@ import {
   ArrowRight,
   Upload,
   FileCode,
+  FileJson,
   CheckCircle2,
-  Sparkles,
-  BookOpen,
-  SlidersHorizontal
+  Sparkles
 } from 'lucide-react';
 
 interface EditaisViewProps {
@@ -30,7 +29,8 @@ interface EditaisViewProps {
   onSwitchToCronograma: (cronogramaId: string) => void;
   onCriarCronogramaParaEdital: (edital: Edital) => void;
   onOpenImportForEdital: (edital: Edital) => void;
-  onOpenSmartImport?: (hierarchy: SmartEditalHierarchy) => void;
+  onOpenSmartImport?: (hierarchy: SmartEditalHierarchy, existingEditalId?: string) => void;
+  onOpenEditalImportModal?: (targetEdital?: Edital | null) => void;
 }
 
 export const EditaisView: React.FC<EditaisViewProps> = ({
@@ -44,7 +44,8 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
   onSwitchToCronograma,
   onCriarCronogramaParaEdital,
   onOpenImportForEdital,
-  onOpenSmartImport
+  onOpenSmartImport,
+  onOpenEditalImportModal
 }) => {
   const [deleteArmedId, setDeleteArmedId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -75,7 +76,7 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
-      const hierarchy = parseSmartEditalHierarchy(text, file.name);
+      const hierarchy = parseEditalContentSafe(text, file.name);
       if (onOpenSmartImport) {
         onOpenSmartImport(hierarchy);
       } else {
@@ -86,7 +87,7 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
           banca: hierarchy.banca,
           dataProva: hierarchy.dataProva,
           status: hierarchy.status,
-          conteudo: text,
+          conteudo: hierarchy.rawText || text,
           createdAt: Date.now()
         });
       }
@@ -105,18 +106,18 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
-      const hierarchy = parseSmartEditalHierarchy(text, currentEd?.nome || file.name);
+      const hierarchy = parseEditalContentSafe(text, currentEd?.nome || file.name);
       
       if (onOpenSmartImport) {
-        onOpenSmartImport(hierarchy);
+        onOpenSmartImport(hierarchy, targetId);
       } else {
         onUpdateEdital(targetId, {
-          conteudo: text,
+          conteudo: hierarchy.rawText || text,
           cargo: hierarchy.cargo || undefined,
           banca: hierarchy.banca || undefined,
           dataProva: hierarchy.dataProva || undefined
         });
-        showToast(`Conteúdo e dados atualizados a partir do arquivo .md (${hierarchy.materias.length} matérias / ${hierarchy.totalTopicos} tópicos)!`);
+        showToast(`Conteúdo atualizado (${hierarchy.materias.length} matérias / ${hierarchy.totalTopicos} tópicos)!`);
       }
     };
     reader.readAsText(file);
@@ -137,14 +138,14 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
       <input
         ref={globalFileInputRef}
         type="file"
-        accept=".md,.markdown,.txt"
+        accept=".json,.md,.markdown,.txt"
         onChange={handleGlobalMdUpload}
         className="hidden"
       />
       <input
         ref={cardFileInputRef}
         type="file"
-        accept=".md,.markdown,.txt"
+        accept=".json,.md,.markdown,.txt"
         onChange={handleCardMdUpload}
         className="hidden"
       />
@@ -160,17 +161,21 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
       {/* Top Action Bar */}
       <div className="bg-white border border-zinc-200 rounded-xl p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs text-zinc-500">
-          Cadastre concursos, acompanhe a contagem regressiva da prova e suba arquivos <span className="font-mono text-zinc-700 font-semibold">.md</span> para alimentar automaticamente.
+          Cadastre concursos, acompanhe a contagem regressiva e importe editais em <span className="font-mono text-zinc-700 font-semibold">.json</span> ou <span className="font-mono text-zinc-700 font-semibold">.md</span> (com prompt pronto para converter PDF).
         </p>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
-            onClick={() => globalFileInputRef.current?.click()}
+            onClick={() =>
+              onOpenEditalImportModal
+                ? onOpenEditalImportModal(null)
+                : globalFileInputRef.current?.click()
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs sm:text-sm font-semibold rounded-lg border border-zinc-200 shadow-2xs transition-colors cursor-pointer"
-            title="Alimentar ou cadastrar novo edital a partir de um arquivo .md"
+            title="Importar edital via JSON ou Markdown (inclui prompt pronto para converter PDF)"
           >
-            <FileCode className="w-4 h-4 text-zinc-600" />
-            <span>Subir Edital (.md)</span>
+            <FileJson className="w-4 h-4 text-zinc-600" />
+            <span>Importar JSON / .md</span>
           </button>
 
           <button
@@ -191,15 +196,19 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
             Nenhum edital cadastrado
           </h3>
           <p className="text-xs text-zinc-500 max-w-md mx-auto mb-4">
-            Suba um arquivo <span className="font-mono bg-zinc-100 px-1 py-0.5 rounded text-zinc-800 font-semibold">.md</span> com a ementa do concurso ou preencha o formulário para começar a planejar seus estudos.
+            Importe um arquivo <span className="font-mono bg-zinc-100 px-1 py-0.5 rounded text-zinc-800 font-semibold">.json</span> ou <span className="font-mono bg-zinc-100 px-1 py-0.5 rounded text-zinc-800 font-semibold">.md</span> (temos um prompt pronto para extrair do PDF sem chave API) ou cadastre manualmente.
           </p>
           <div className="flex items-center justify-center gap-2 flex-wrap">
             <button
-              onClick={() => globalFileInputRef.current?.click()}
+              onClick={() =>
+                onOpenEditalImportModal
+                  ? onOpenEditalImportModal(null)
+                  : globalFileInputRef.current?.click()
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold rounded-lg border border-zinc-200 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Subir arquivo .md</span>
+              <span>Importar JSON / .md</span>
             </button>
             <button
               onClick={onNovoEdital}
@@ -223,8 +232,12 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
             const pct = editalPontos.length > 0 ? Math.round((editalDone / editalPontos.length) * 100) : 0;
 
             const handleUploadForThisCard = () => {
-              setTargetEditalIdForUpload(edital.id);
-              cardFileInputRef.current?.click();
+              if (onOpenEditalImportModal) {
+                onOpenEditalImportModal(edital);
+              } else {
+                setTargetEditalIdForUpload(edital.id);
+                cardFileInputRef.current?.click();
+              }
             };
 
             return (
@@ -366,7 +379,7 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
                   </div>
                 </div>
 
-                  {/* Programmatic Content TextArea with .md shortcut */}
+                  {/* Programmatic Content TextArea with JSON / .md shortcut */}
                   <div className="mt-3">
                     <div className="flex items-center justify-between mb-1.5 flex-wrap gap-2">
                       <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -377,8 +390,8 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              const hierarchy = parseSmartEditalHierarchy(edital.conteudo, edital.nome);
-                              onOpenSmartImport(hierarchy);
+                              const hierarchy = parseEditalContentSafe(edital.conteudo, edital.nome);
+                              onOpenSmartImport(hierarchy, edital.id);
                             }}
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded transition-colors cursor-pointer"
                             title="Estruturar matérias e gerar ciclo de estudos a partir deste conteúdo"
@@ -391,17 +404,17 @@ export const EditaisView: React.FC<EditaisViewProps> = ({
                           type="button"
                           onClick={handleUploadForThisCard}
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-700 hover:text-zinc-900 hover:underline cursor-pointer"
-                          title="Atualizar o conteúdo deste edital com um arquivo .md"
+                          title="Importar JSON ou Markdown para este edital"
                         >
-                          <FileCode className="w-3 h-3 text-zinc-500" />
-                          <span>Subir arquivo .md neste edital</span>
+                          <FileJson className="w-3 h-3 text-zinc-500" />
+                          <span>Importar JSON / .md neste edital</span>
                         </button>
                       </div>
                     </div>
                     <textarea
                       value={edital.conteudo || ''}
                       onChange={(e) => onUpdateEdital(edital.id, { conteudo: e.target.value })}
-                      placeholder="Cole aqui o conteúdo programático do edital ou envie um arquivo .md..."
+                      placeholder="Cole aqui o conteúdo programático em JSON ou Markdown, ou use o botão de importação acima..."
                       rows={3}
                       className="w-full text-xs p-2.5 bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 placeholder-zinc-400 focus:outline-hidden focus:border-zinc-900 focus:bg-white transition-all font-mono leading-relaxed"
                     />

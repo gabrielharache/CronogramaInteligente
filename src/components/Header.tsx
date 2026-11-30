@@ -144,11 +144,13 @@ export const Header: React.FC<HeaderProps> = ({
   }, [hoje]);
 
   const sectionTitle: Record<TabMode, string> = {
+    hoje: 'Hoje',
     pontos: 'Cronograma',
     organizacao_semanal: 'Grade Semanal',
     foco: 'Modo Foco',
     revisao: 'Revisões',
     caderno_erros: 'Caderno de Erros',
+    simulados: 'Simulados',
     editais: 'Editais',
     desempenho: 'Desempenho'
   };

@@ -25,7 +25,9 @@ import {
   Layers,
   Upload,
   Download,
-  BookX
+  BookX,
+  Sun,
+  ListChecks
 } from 'lucide-react';
 
 interface SidebarNavProps {
@@ -186,6 +188,15 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       (activeCronogramaId === 'all' || !e.cronogramaId || e.cronogramaId === activeCronogramaId)
   ).length;
 
+  const simuladosList = (state?.simulados || []).filter(
+    (s) => activeCronogramaId === 'all' || !s.cronogramaId || s.cronogramaId === activeCronogramaId
+  );
+
+  const todayPendingCount =
+    activePoints.filter(
+      (p) => !p.lido && (p.data === hoje || (Array.isArray(p.datas) && p.datas.includes(hoje)))
+    ).length + spacedPendingToday;
+
   const navItems: Array<{
     id: TabMode;
     label: string;
@@ -193,6 +204,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     meta?: string;
     isLive?: boolean;
   }> = [
+    {
+      id: 'hoje',
+      label: 'Hoje',
+      icon: Sun,
+      meta: todayPendingCount > 0 ? String(todayPendingCount) : undefined
+    },
     {
       id: 'pontos',
       label: 'Cronograma',
@@ -223,6 +240,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       label: 'Caderno de Erros',
       icon: BookX,
       meta: activeErrorsCount > 0 ? String(activeErrorsCount) : undefined
+    },
+    {
+      id: 'simulados',
+      label: 'Simulados',
+      icon: ListChecks,
+      meta: simuladosList.length > 0 ? String(simuladosList.length) : undefined
     },
     {
       id: 'editais',

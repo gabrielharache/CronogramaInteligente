@@ -40,7 +40,10 @@ interface EditalSmartImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   hierarchy: SmartEditalHierarchy | null;
+  existingEditalId?: string | null;
   onConfirmImport: (payload: {
+    existingEditalId?: string | null;
+    subjectColors?: Record<string, string>;
     edital: {
       nome: string;
       cargo: string;
@@ -71,6 +74,7 @@ export const EditalSmartImportModal: React.FC<EditalSmartImportModalProps> = ({
   isOpen,
   onClose,
   hierarchy,
+  existingEditalId,
   onConfirmImport
 }) => {
   // Metadata state
@@ -301,7 +305,16 @@ export const EditalSmartImportModal: React.FC<EditalSmartImportModalProps> = ({
     }
     setValidationError(null);
 
+    const subjectColors: Record<string, string> = {};
+    materias.forEach(m => {
+      if (m.selected && m.nome && m.cor) {
+        subjectColors[m.nome] = m.cor;
+      }
+    });
+
     onConfirmImport({
+      existingEditalId: existingEditalId || null,
+      subjectColors,
       edital: {
         nome: nome.trim() || 'Concurso',
         cargo: cargo.trim(),
@@ -339,10 +352,10 @@ export const EditalSmartImportModal: React.FC<EditalSmartImportModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-sans font-bold text-base sm:text-lg text-zinc-900 leading-tight">
-                  Estruturador Inteligente de Edital (.md)
+                  Estruturador Inteligente de Edital (JSON / .md)
                 </h2>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Leitura Concluída
+                  {existingEditalId ? 'Atualizando Edital' : 'Leitura Concluída'}
                 </span>
               </div>
               <p className="text-xs text-zinc-500">

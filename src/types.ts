@@ -91,13 +91,57 @@ export interface Edital {
 
 export type ViewMode = 'semanal' | 'calendario' | 'materias';
 export type TabMode =
+  | 'hoje'
   | 'pontos'
   | 'organizacao_semanal'
   | 'foco'
   | 'revisao'
   | 'caderno_erros'
+  | 'simulados'
   | 'editais'
   | 'desempenho';
+
+export type ModeloCorrecaoSimulado = 'padrao' | 'cebraspe_liquida';
+
+export type StatusSimulado = 'nao_iniciado' | 'em_andamento' | 'finalizado';
+
+export interface AlternativaSimulado {
+  letra: string;
+  texto: string;
+}
+
+export interface QuestaoSimulado {
+  id: string;
+  numero: number;
+  materia: string;
+  topico?: string;
+  enunciado: string;
+  alternativas?: AlternativaSimulado[]; // Vazio ou C/E para Certo/Errado
+  gabarito: string; // 'A'..'E' ou 'CERTO' | 'ERRADO'
+  resolucao?: string;
+  fonte?: string;
+  respostaUsuario?: string | null; // null/undefined = em branco
+  riscadas?: string[]; // Letras eliminadas pelo aluno durante a prova
+  marcadaRevisao?: boolean;
+  enviadoCadernoErros?: boolean;
+}
+
+export interface Simulado {
+  id: string;
+  cronogramaId?: string;
+  titulo: string;
+  banca?: string;
+  data: string; // YYYY-MM-DD
+  modeloCorrecao: ModeloCorrecaoSimulado;
+  notaCorteAlvo?: number; // % ex: 75
+  tempoLimiteMinutos?: number;
+  tempoGastoSegundos?: number;
+  status: StatusSimulado;
+  questoes: QuestaoSimulado[];
+  finalizadoEm?: string; // YYYY-MM-DD
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type PrioridadeErro = 'alta' | 'media' | 'baixa';
 
@@ -113,6 +157,7 @@ export interface ErroEstudo {
   id: string;
   cronogramaId?: string;
   pontoId?: string;
+  simuladoId?: string;
   materia: string;
   topico: string;
   enunciado: string;
@@ -172,6 +217,8 @@ export interface AppState {
   gradeSemanal?: BlocoHorario[];
   sessoesEstudo?: SessaoEstudo[];
   cadernoErros?: ErroEstudo[];
+  simulados?: Simulado[];
+  metaDiariaMinutos?: number;
   materiaOrder?: string[];
   ui: {
     view: ViewMode;

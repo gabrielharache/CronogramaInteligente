@@ -1,5 +1,20 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { AppState, PontoEstudo, Edital, EditalStatus, TabMode, ViewMode, TipoEstudo, Cronograma, BlocoHorario, SessaoEstudo, ErroEstudo } from './types';
+import {
+  AppState,
+  PontoEstudo,
+  Edital,
+  EditalStatus,
+  TabMode,
+  ViewMode,
+  TipoEstudo,
+  Cronograma,
+  BlocoHorario,
+  SessaoEstudo,
+  ErroEstudo,
+  Simulado,
+  OrigemErro,
+  PrioridadeErro
+} from './types';
 import { 
   loadLocalUserState, 
   fetchUserState, 
@@ -10,6 +25,7 @@ import {
   getEmptyUserState 
 } from './utils/storage';
 import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica, calcularPercentualAcerto } from './utils/helpers';
+import { normalizarGabaritoParaQuestao } from './utils/simuladoParser';
 import { COLOR_PALETTE } from './data/seed';
 import confetti from 'canvas-confetti';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -29,11 +45,15 @@ import { EditaisView } from './components/EditaisView';
 import { PerformanceView } from './components/PerformanceView';
 import { RevisaoView } from './components/RevisaoView';
 import { CadernoErrosView } from './components/CadernoErrosView';
+import { HojeView } from './components/HojeView';
+import { SimuladosView } from './components/SimuladosView';
+import { FloatingTimerWidget } from './components/FloatingTimerWidget';
 
 // Modals
 import { PontoModal } from './components/modals/PontoModal';
 import { EditalModal } from './components/modals/EditalModal';
 import { EditalSmartImportModal } from './components/modals/EditalSmartImportModal';
+import { EditalImportModal } from './components/modals/EditalImportModal';
 import { DetailPontoModal, DetailDrawerTab } from './components/modals/DetailPontoModal';
 import { ReorganizeModal } from './components/modals/ReorganizeModal';
 import { SubjectManagerModal } from './components/modals/SubjectManagerModal';
@@ -45,6 +65,7 @@ import { FocusDurationModal } from './components/modals/FocusDurationModal';
 import { SplitPontoModal } from './components/modals/SplitPontoModal';
 import { BulkEditModal } from './components/modals/BulkEditModal';
 import { ErroModal, ErroFormPayload, ErroPrefillContext } from './components/modals/ErroModal';
+import { SimuladoImportModal } from './components/modals/SimuladoImportModal';
 
 interface CronogramaDashboardProps {
   userId?: string;
@@ -81,9 +102,12 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [editingEdital, setEditingEdital] = useState<Edital | null>(null);
   const [isExamDateModalOpen, setIsExamDateModalOpen] = useState(false);
 
-  // Smart Edital Structurer Modal
+  // Smart Edital Structurer Modal & JSON/MD Import Modal
   const [smartImportHierarchy, setSmartImportHierarchy] = useState<SmartEditalHierarchy | null>(null);
+  const [smartImportTargetEditalId, setSmartImportTargetEditalId] = useState<string | null>(null);
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
+  const [isEditalImportModalOpen, setIsEditalImportModalOpen] = useState(false);
+  const [editalImportTarget, setEditalImportTarget] = useState<Edital | null>(null);
 
   const [detailPonto, setDetailPonto] = useState<PontoEstudo | null>(null);
   const [detailInitialTab, setDetailInitialTab] = useState<DetailDrawerTab>('resumo');
@@ -104,10 +128,11 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [bulkEditInitialSelection, setBulkEditInitialSelection] = useState<string[]>([]);
   const [toastNotification, setToastNotification] = useState<string | null>(null);
 
-  // Caderno de Erros modal states
+  // Caderno de Erros & Simulado modal states
   const [isErroModalOpen, setIsErroModalOpen] = useState(false);
   const [editingErro, setEditingErro] = useState<ErroEstudo | null>(null);
   const [erroPrefill, setErroPrefill] = useState<ErroPrefillContext | null>(null);
+  const [isSimuladoImportModalOpen, setIsSimuladoImportModalOpen] = useState(false);
 
   // Focus configuration states
   const [focusTargetPonto, setFocusTargetPonto] = useState<PontoEstudo | null>(null);
@@ -130,7 +155,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     }));
   }, []);
 
-  // Active Focus Timer state managed at App level so it continues running across tabs
+  // Active Focus Timer state managed at App level (persisted to localStorage so refresh never loses progress)
+  const TIMER_STORAGE_KEY = `estante_estudos_active_timer_${userId || 'guest'}`;
   const [activeTimer, setActiveTimer] = useState<{
     isRunning: boolean;
     mode: 'cronometro' | 'pomodoro' | 'pausa';
@@ -143,16 +169,57 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     marcarComoLido: boolean;
     notas: string;
     tipoEstudo?: TipoEstudo;
-  }>({
-    isRunning: false,
-    mode: 'pomodoro',
-    secondsElapsed: 0,
-    targetSeconds: 50 * 60,
-    materia: '',
-    assunto: '',
-    marcarComoLido: true,
-    notas: ''
+  }>(() => {
+    try {
+      const savedRaw = localStorage.getItem(TIMER_STORAGE_KEY);
+      if (savedRaw) {
+        const parsed = JSON.parse(savedRaw);
+        if (parsed && typeof parsed.secondsElapsed === 'number') {
+          let elapsed = parsed.secondsElapsed;
+          if (parsed.isRunning && typeof parsed.savedAt === 'number') {
+            const diffSec = Math.max(0, Math.floor((Date.now() - parsed.savedAt) / 1000));
+            elapsed += diffSec;
+          }
+          return {
+            isRunning: Boolean(parsed.isRunning),
+            mode: parsed.mode || 'pomodoro',
+            secondsElapsed: elapsed,
+            targetSeconds: parsed.targetSeconds ?? 50 * 60,
+            materia: parsed.materia || '',
+            assunto: parsed.assunto || '',
+            pontoId: parsed.pontoId,
+            cronogramaId: parsed.cronogramaId,
+            marcarComoLido: parsed.marcarComoLido ?? true,
+            notas: parsed.notas || '',
+            tipoEstudo: parsed.tipoEstudo
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      isRunning: false,
+      mode: 'pomodoro',
+      secondsElapsed: 0,
+      targetSeconds: 50 * 60,
+      materia: '',
+      assunto: '',
+      marcarComoLido: true,
+      notas: ''
+    };
   });
+
+  useEffect(() => {
+    try {
+      if (activeTimer.isRunning || activeTimer.secondsElapsed > 0) {
+        localStorage.setItem(
+          TIMER_STORAGE_KEY,
+          JSON.stringify({ ...activeTimer, savedAt: Date.now() })
+        );
+      } else {
+        localStorage.removeItem(TIMER_STORAGE_KEY);
+      }
+    } catch (_) {}
+  }, [activeTimer, TIMER_STORAGE_KEY]);
 
   useEffect(() => {
     if (!activeTimer.isRunning) return;
@@ -244,6 +311,61 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         sessoesEstudo: [novaSessao, ...(prev.sessoesEstudo || [])]
       };
     });
+  }, []);
+
+  const handleStartQuickFocus = useCallback((config: {
+    materia: string;
+    assunto: string;
+    tipoEstudo?: TipoEstudo;
+  }) => {
+    setActiveTimer({
+      isRunning: true,
+      mode: 'pomodoro',
+      secondsElapsed: 0,
+      targetSeconds: 50 * 60,
+      materia: config.materia,
+      assunto: config.assunto,
+      cronogramaId: stateRef.current.activeCronogramaId !== 'all' ? stateRef.current.activeCronogramaId : undefined,
+      marcarComoLido: false,
+      notas: '',
+      tipoEstudo: config.tipoEstudo
+    });
+    setState(prev => ({
+      ...prev,
+      ui: { ...prev.ui, activeTab: 'foco' }
+    }));
+  }, []);
+
+  const handleFinishFloatingTimer = useCallback(() => {
+    if (activeTimer.secondsElapsed < 10) return;
+    const now = Date.now();
+    handleSaveSessao(
+      {
+        cronogramaId: activeTimer.cronogramaId,
+        materia: activeTimer.materia || 'Estudo Geral',
+        assunto: activeTimer.assunto || activeTimer.materia || 'Sessão de foco',
+        pontoId: activeTimer.pontoId,
+        duracaoSegundos: activeTimer.secondsElapsed,
+        data: hojeStr(),
+        inicioTimestamp: now - activeTimer.secondsElapsed * 1000,
+        fimTimestamp: now,
+        tipoTimer: activeTimer.mode === 'cronometro' ? 'cronometro' : 'pomodoro',
+        notas: activeTimer.notas || undefined,
+        tipoEstudo: activeTimer.tipoEstudo
+      },
+      activeTimer.marcarComoLido ? activeTimer.pontoId : undefined
+    );
+    const mins = Math.max(1, Math.round(activeTimer.secondsElapsed / 60));
+    setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }));
+    setToastNotification(`Sessão de ${mins} min salva em ${activeTimer.materia || 'Estudo Geral'}.`);
+    setTimeout(() => setToastNotification(null), 3500);
+  }, [activeTimer, handleSaveSessao]);
+
+  const handleUpdateMetaDiaria = useCallback((minutos: number) => {
+    setState(prev => ({
+      ...prev,
+      metaDiariaMinutos: Math.max(15, minutos)
+    }));
   }, []);
 
   // State persistence: Auto-save at 30s, manual save, and revert capabilities
@@ -405,6 +527,14 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     }
     return list.filter(e => !e.cronogramaId || e.cronogramaId === state.activeCronogramaId);
   }, [state?.cadernoErros, state?.activeCronogramaId]);
+
+  const activeScheduleSimulados = useMemo(() => {
+    const list = state?.simulados || [];
+    if (!state?.activeCronogramaId || state.activeCronogramaId === 'all') {
+      return list;
+    }
+    return list.filter(s => !s.cronogramaId || s.cronogramaId === state.activeCronogramaId);
+  }, [state?.simulados, state?.activeCronogramaId]);
 
   // Unique list of subjects in the active schedule
   const materias = useMemo(() => {
@@ -903,13 +1033,17 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     });
   }, []);
 
-  const handleLaunchSmartStructurer = useCallback((hierarchy: SmartEditalHierarchy) => {
+  const handleLaunchSmartStructurer = useCallback((hierarchy: SmartEditalHierarchy, existingEditalId?: string) => {
     setSmartImportHierarchy(hierarchy);
+    setSmartImportTargetEditalId(existingEditalId || null);
     setIsSmartImportOpen(true);
     setIsEditalModalOpen(false);
+    setIsEditalImportModalOpen(false);
   }, []);
 
   const handleConfirmSmartImport = useCallback((payload: {
+    existingEditalId?: string | null;
+    subjectColors?: Record<string, string>;
     edital: {
       nome: string;
       cargo: string;
@@ -934,71 +1068,116 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       data: string;
     }>;
   }) => {
-    const newEditalId = uid();
-    const newCroId = uid();
-
-    const newEdital: Edital = {
-      id: newEditalId,
-      nome: payload.edital.nome,
-      cargo: payload.edital.cargo,
-      banca: payload.edital.banca,
-      dataProva: payload.edital.dataProva,
-      status: payload.edital.status,
-      conteudo: payload.edital.conteudo,
-      createdAt: Date.now()
-    };
-
-    const newCronograma: Cronograma = {
-      id: newCroId,
-      nome: payload.cronograma.nome,
-      descricao: payload.cronograma.descricao,
-      editalId: newEditalId,
-      dataProva: payload.cronograma.dataProva,
-      cor: payload.cronograma.cor || '#8C1C2C',
-      createdAt: Date.now()
-    };
-
-    // Group by materia to assign sequential logical sequence (ordem: 1, 2, 3...)
-    const subjectOrderCounts: Record<string, number> = {};
-    const newPontos: PontoEstudo[] = payload.studyPlan.map((p, idx) => {
-      subjectOrderCounts[p.materia] = (subjectOrderCounts[p.materia] || 0) + 1;
-      return {
-        id: uid() + idx + Math.random().toString(36).slice(2, 6),
-        cronogramaId: newCroId,
-        data: p.data,
-        materia: p.materia,
-        titulo: p.titulo,
-        tipoEstudo: p.tipoEstudo,
-        artigosLei: p.artigosLei || '',
-        jurisprudenciaRef: p.jurisprudenciaRef || '',
-        notas: p.notas || '',
-        lido: false,
-        qFeitas: false,
-        qTotal: '',
-        qAcertos: '',
-        dif: null,
-        showNotes: Boolean(p.notas),
-        ordem: subjectOrderCounts[p.materia],
-        createdAt: Date.now() + idx,
-        updatedAt: Date.now() + idx
-      };
-    });
-
     setState(prev => {
+      const existingEdital = payload.existingEditalId
+        ? prev.editais.find(e => e.id === payload.existingEditalId)
+        : undefined;
+
+      const targetEditalId = existingEdital ? existingEdital.id : uid();
+      const existingLinkedCrono = existingEdital
+        ? prev.cronogramas.find(c => c.editalId === existingEdital.id)
+        : undefined;
+      const targetCroId = existingLinkedCrono ? existingLinkedCrono.id : uid();
+
+      const nextEditais: Edital[] = existingEdital
+        ? prev.editais.map(e =>
+            e.id === existingEdital.id
+              ? {
+                  ...e,
+                  nome: payload.edital.nome || e.nome,
+                  cargo: payload.edital.cargo || e.cargo,
+                  banca: payload.edital.banca || e.banca,
+                  dataProva: payload.edital.dataProva || e.dataProva,
+                  status: payload.edital.status || e.status,
+                  conteudo: payload.edital.conteudo || e.conteudo
+                }
+              : e
+          )
+        : [
+            {
+              id: targetEditalId,
+              nome: payload.edital.nome,
+              cargo: payload.edital.cargo,
+              banca: payload.edital.banca,
+              dataProva: payload.edital.dataProva,
+              status: payload.edital.status,
+              conteudo: payload.edital.conteudo,
+              createdAt: Date.now()
+            },
+            ...prev.editais
+          ];
+
+      const nextCronogramas: Cronograma[] = existingLinkedCrono
+        ? prev.cronogramas.map(c =>
+            c.id === existingLinkedCrono.id
+              ? {
+                  ...c,
+                  dataProva: payload.cronograma.dataProva || c.dataProva
+                }
+              : c
+          )
+        : [
+            ...prev.cronogramas,
+            {
+              id: targetCroId,
+              nome: payload.cronograma.nome,
+              descricao: payload.cronograma.descricao,
+              editalId: targetEditalId,
+              dataProva: payload.cronograma.dataProva,
+              cor: payload.cronograma.cor || '#8C1C2C',
+              createdAt: Date.now()
+            }
+          ];
+
+      // Group by materia to assign sequential logical sequence (continuing existing order if appending)
+      const subjectOrderCounts: Record<string, number> = {};
+      if (existingLinkedCrono) {
+        prev.pontos
+          .filter(p => p.cronogramaId === targetCroId)
+          .forEach(p => {
+            const cur = subjectOrderCounts[p.materia] || 0;
+            subjectOrderCounts[p.materia] = Math.max(cur, typeof p.ordem === 'number' ? p.ordem : 0);
+          });
+      }
+
+      const newPontos: PontoEstudo[] = payload.studyPlan.map((p, idx) => {
+        subjectOrderCounts[p.materia] = (subjectOrderCounts[p.materia] || 0) + 1;
+        return {
+          id: uid() + idx + Math.random().toString(36).slice(2, 6),
+          cronogramaId: targetCroId,
+          data: p.data,
+          materia: p.materia,
+          titulo: p.titulo,
+          tipoEstudo: p.tipoEstudo,
+          artigosLei: p.artigosLei || '',
+          jurisprudenciaRef: p.jurisprudenciaRef || '',
+          notas: p.notas || '',
+          lido: false,
+          qFeitas: false,
+          qTotal: '',
+          qAcertos: '',
+          dif: null,
+          showNotes: Boolean(p.notas),
+          ordem: subjectOrderCounts[p.materia],
+          createdAt: Date.now() + idx,
+          updatedAt: Date.now() + idx
+        };
+      });
+
       const nextColors = { ...prev.materiasCores };
       newPontos.forEach(p => {
         if (!nextColors[p.materia]) {
-          nextColors[p.materia] = '#8C1C2C';
+          nextColors[p.materia] = payload.subjectColors?.[p.materia] || '#8C1C2C';
         }
       });
 
       return {
         ...prev,
-        editais: [newEdital, ...prev.editais],
-        cronogramas: [...prev.cronogramas, newCronograma],
+        editais: nextEditais,
+        cronogramas: nextCronogramas,
         pontos: [...prev.pontos, ...newPontos],
         materiasCores: nextColors,
-        activeCronogramaId: newCroId,
+        activeCronogramaId: targetCroId,
         ui: {
           ...prev.ui,
           activeTab: 'pontos'
@@ -1499,6 +1678,134 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     }));
   }, []);
 
+  // Simulados Operations
+  const handleImportSimulado = useCallback((simulado: Simulado) => {
+    setState(prev => {
+      const nextColors = { ...prev.materiasCores };
+      let cursor = Object.keys(nextColors).length;
+      simulado.questoes.forEach(q => {
+        if (q.materia && !nextColors[q.materia]) {
+          nextColors[q.materia] = COLOR_PALETTE[cursor % COLOR_PALETTE.length];
+          cursor++;
+        }
+      });
+      return {
+        ...prev,
+        simulados: [simulado, ...(prev.simulados || [])],
+        materiasCores: nextColors,
+        ui: { ...prev.ui, activeTab: 'simulados' }
+      };
+    });
+    setToastNotification(`Simulado "${simulado.titulo}" cadastrado com ${simulado.questoes.length} questões.`);
+    setTimeout(() => setToastNotification(null), 3500);
+  }, []);
+
+  const handleUpdateSimulado = useCallback((id: string, updated: Partial<Simulado>) => {
+    setState(prev => ({
+      ...prev,
+      simulados: (prev.simulados || []).map(s =>
+        s.id === id ? { ...s, ...updated, updatedAt: Date.now() } : s
+      )
+    }));
+  }, []);
+
+  const handleDeleteSimulado = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      simulados: (prev.simulados || []).filter(s => s.id !== id)
+    }));
+  }, []);
+
+  const handleSyncSimuladoErrorsToCaderno = useCallback(
+    (
+      simulado: Simulado,
+      questoesIds: string[],
+      options: { origem: OrigemErro; prioridade: PrioridadeErro }
+    ): number => {
+      const idSet = new Set(questoesIds);
+      const targets = simulado.questoes.filter(q => idSet.has(q.id) && !q.enviadoCadernoErros);
+      if (targets.length === 0) return 0;
+
+      const today = hojeStr();
+      const now = Date.now();
+
+      const novosErros: ErroEstudo[] = targets.map((q, idx) => {
+        const gab = normalizarGabaritoParaQuestao(q.gabarito, q.alternativas);
+        const altBlock =
+          q.alternativas && q.alternativas.length > 0
+            ? '\n\n' + q.alternativas.map(a => `${a.letra}) ${a.texto}`).join('\n')
+            : '';
+        const enunciadoCompleto = `${q.enunciado}${altBlock}`;
+
+        const respInfo = q.respostaUsuario
+          ? `Sua resposta: ${q.respostaUsuario} | Gabarito oficial: ${gab || 'Não informado'}`
+          : `Deixada em branco | Gabarito oficial: ${gab || 'Não informado'}`;
+        const correcaoCompleta = q.resolucao
+          ? `${respInfo}\n\nResolução: ${q.resolucao}`
+          : respInfo;
+
+        return {
+          id: `erro-${uid()}-${idx}`,
+          cronogramaId:
+            simulado.cronogramaId ||
+            (stateRef.current.activeCronogramaId !== 'all'
+              ? stateRef.current.activeCronogramaId
+              : stateRef.current.cronogramas[0]?.id),
+          simuladoId: simulado.id,
+          materia: q.materia || 'Geral',
+          topico: q.topico || `${simulado.titulo} — Q${q.numero}`,
+          enunciado: enunciadoCompleto,
+          correcao: correcaoCompleta,
+          banca: simulado.banca,
+          fonte: q.fonte || `${simulado.titulo} (Questão ${q.numero})`,
+          prioridade: options.prioridade,
+          origem: options.origem,
+          superado: false,
+          data: today,
+          revisoesFeitas: 0,
+          createdAt: now + idx,
+          updatedAt: now + idx
+        };
+      });
+
+      setState(prev => {
+        const nextColors = { ...prev.materiasCores };
+        let cursor = Object.keys(nextColors).length;
+        novosErros.forEach(e => {
+          if (e.materia && !nextColors[e.materia]) {
+            nextColors[e.materia] = COLOR_PALETTE[cursor % COLOR_PALETTE.length];
+            cursor++;
+          }
+        });
+
+        const nextSimulados = (prev.simulados || []).map(s => {
+          if (s.id !== simulado.id) return s;
+          return {
+            ...s,
+            questoes: s.questoes.map(q =>
+              idSet.has(q.id) ? { ...q, enviadoCadernoErros: true } : q
+            ),
+            updatedAt: now
+          };
+        });
+
+        return {
+          ...prev,
+          cadernoErros: [...novosErros, ...(prev.cadernoErros || [])],
+          simulados: nextSimulados,
+          materiasCores: nextColors
+        };
+      });
+
+      setToastNotification(
+        `${novosErros.length} ${novosErros.length === 1 ? 'erro cadastrado' : 'erros cadastrados'} automaticamente no Caderno de Erros.`
+      );
+      setTimeout(() => setToastNotification(null), 3500);
+      return novosErros.length;
+    },
+    []
+  );
+
   // Import points to specific schedule
   const handleImportPointsToSchedule = useCallback((
     points: PontoEstudo[],
@@ -1651,6 +1958,34 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
             ? 'max-w-none'
             : 'max-w-6xl mx-auto'
         }`}>
+          {/* TAB 0: Painel Hoje Unificado */}
+          {state.ui.activeTab === 'hoje' && (
+            <HojeView
+              pontos={activeSchedulePoints}
+              erros={activeScheduleErros}
+              gradeSemanal={state.gradeSemanal || []}
+              sessoesEstudo={state.sessoesEstudo || []}
+              simulados={activeScheduleSimulados}
+              materiasCores={state.materiasCores}
+              metaDiariaMinutos={state.metaDiariaMinutos || 180}
+              onUpdateMetaDiaria={handleUpdateMetaDiaria}
+              onUpdatePonto={handleUpdatePonto}
+              onUpdateErro={handleUpdateErro}
+              onStartFocus={handleStartFocus}
+              onStartQuickFocus={handleStartQuickFocus}
+              onOpenDetailPonto={(p) => handleOpenDetailDrawer(p, 'resumo')}
+              onNavigateTab={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+              onNewPonto={() => {
+                setEditingPonto(null);
+                setInitialDateForNewPonto(hojeStr());
+                setInitialMateriaForNewPonto(undefined);
+                setIsPontoModalOpen(true);
+              }}
+              onNewErro={() => handleOpenNewErro()}
+              onOpenImportSimulado={() => setIsSimuladoImportModalOpen(true)}
+            />
+          )}
+
           {/* TAB 1: Pontos de Estudo (Cronograma) */}
           {state.ui.activeTab === 'pontos' && (
             <div className="w-full">
@@ -1850,6 +2185,21 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
             />
           )}
 
+          {/* TAB: Simulados Completos */}
+          {state.ui.activeTab === 'simulados' && (
+            <SimuladosView
+              simulados={activeScheduleSimulados}
+              materiasCores={state.materiasCores}
+              onOpenImportModal={() => setIsSimuladoImportModalOpen(true)}
+              onUpdateSimulado={handleUpdateSimulado}
+              onDeleteSimulado={handleDeleteSimulado}
+              onSyncErrorsToCaderno={handleSyncSimuladoErrorsToCaderno}
+              onNavigateToCadernoErros={() =>
+                setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: 'caderno_erros' } }))
+              }
+            />
+          )}
+
           {/* TAB 4: Editais & Concursos */}
           {state.ui.activeTab === 'editais' && (
             <EditaisView
@@ -1870,6 +2220,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
               onCriarCronogramaParaEdital={handleCriarCronogramaParaEdital}
               onOpenImportForEdital={handleOpenImportForEdital}
               onOpenSmartImport={handleLaunchSmartStructurer}
+              onOpenEditalImportModal={(targetEdital) => {
+                setEditalImportTarget(targetEdital || null);
+                setIsEditalImportModalOpen(true);
+              }}
             />
           )}
 
@@ -1910,13 +2264,25 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       />
 
       {/* Modals */}
+      <EditalImportModal
+        isOpen={isEditalImportModalOpen}
+        onClose={() => {
+          setIsEditalImportModalOpen(false);
+          setEditalImportTarget(null);
+        }}
+        targetEdital={editalImportTarget}
+        onProceedToStructurer={handleLaunchSmartStructurer}
+      />
+
       <EditalSmartImportModal
         isOpen={isSmartImportOpen}
         onClose={() => {
           setIsSmartImportOpen(false);
           setSmartImportHierarchy(null);
+          setSmartImportTargetEditalId(null);
         }}
         hierarchy={smartImportHierarchy}
+        existingEditalId={smartImportTargetEditalId}
         onConfirmImport={handleConfirmSmartImport}
       />
 
@@ -2116,10 +2482,32 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         initialSelectedIds={bulkEditInitialSelection}
       />
 
+      {/* Simulado Import Modal (JSON / Markdown) */}
+      <SimuladoImportModal
+        isOpen={isSimuladoImportModalOpen}
+        onClose={() => setIsSimuladoImportModalOpen(false)}
+        activeCronogramaId={state.activeCronogramaId}
+        onImportSimulado={handleImportSimulado}
+      />
+
+      {/* Floating Focus Timer Mini-Player (visible across all non-foco tabs when timer is active/paused) */}
+      {state.ui.activeTab !== 'foco' && (
+        <FloatingTimerWidget
+          activeTimer={activeTimer}
+          materiaCor={state.materiasCores[activeTimer.materia] || '#18181b'}
+          onPause={() => setActiveTimer(prev => ({ ...prev, isRunning: false }))}
+          onResume={() => setActiveTimer(prev => ({ ...prev, isRunning: true }))}
+          onFinishAndSave={handleFinishFloatingTimer}
+          onReset={() => setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }))}
+          onOpenFocusTab={() =>
+            setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: 'foco' } }))
+          }
+        />
+      )}
+
       {/* Global Toast Notification */}
       {toastNotification && (
         <div className="fixed top-6 right-6 z-50 bg-zinc-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-zinc-700 flex items-center gap-2.5 animate-in fade-in slide-in-from-top-3 duration-200">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <span>{toastNotification}</span>
         </div>
       )}

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Edital, EditalStatus } from '../../types';
-import { parseSmartEditalHierarchy, SmartEditalHierarchy } from '../../utils/helpers';
+import { SmartEditalHierarchy } from '../../utils/helpers';
+import {
+  EDITAL_AI_PROMPT_JSON,
+  EDITAL_TEMPLATE_JSON,
+  parseEditalAuto,
+  parseEditalContentSafe
+} from '../../utils/editalParser';
 import { 
   X, 
   FileText, 
@@ -9,9 +15,8 @@ import {
   CheckCircle2, 
   FileCode, 
   Sparkles,
-  Calendar,
-  Layers,
-  HelpCircle,
+  Copy,
+  Check,
   SlidersHorizontal,
   ArrowRight
 } from 'lucide-react';
@@ -29,28 +34,8 @@ interface EditalModalProps {
     status: EditalStatus;
     conteudo: string;
   }) => void;
-  onOpenSmartStructurer?: (hierarchy: SmartEditalHierarchy) => void;
+  onOpenSmartStructurer?: (hierarchy: SmartEditalHierarchy, existingEditalId?: string) => void;
 }
-
-const SAMPLE_MD_EDITAL = `# Concurso TCE-MA 2026
-**Cargo:** Auditor Estadual de Controle Externo
-**Banca:** FGV
-**Data da Prova:** 2026-11-29
-**Status:** Pretendo fazer
-
-## Direito Constitucional
-- Controle Concentrado e Difuso de Constitucionalidade (Lei Seca)
-- Direitos e Garantias Fundamentais: Art. 5º ao 17 da CF/88
-- Organização do Estado, Poder Legislativo e Funções Essenciais à Justiça
-
-## Direito Administrativo
-- Nova Lei de Licitações e Contratos (Lei 14.133/2021)
-- Improbidade Administrativa e Dolo Específico (Lei 8.429/1992 com alterações)
-- Regime Jurídico Administrativo e Poderes da Administração
-
-## Controle Externo & Legislação Específica
-- Lei Orgânica do TCE-MA e Regimento Interno
-- Fiscalização Contábil, Financeira e Orçamentária na CF/88 (Arts. 70 a 75)`;
 
 export const EditalModal: React.FC<EditalModalProps> = ({
   isOpen,
@@ -68,6 +53,7 @@ export const EditalModal: React.FC<EditalModalProps> = ({
   const [error, setError] = useState('');
   const [uploadSuccessMsg, setUploadSuccessMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -97,22 +83,23 @@ export const EditalModal: React.FC<EditalModalProps> = ({
   const processFileContent = (text: string, fileName?: string) => {
     setError('');
     try {
-      const hierarchy = parseSmartEditalHierarchy(text, fileName);
+      const parsed = parseEditalAuto(text, fileName);
+      const hierarchy = parsed.hierarchy;
       if (hierarchy.nome) setNome(hierarchy.nome);
       if (hierarchy.cargo) setCargo(hierarchy.cargo);
       if (hierarchy.banca) setBanca(hierarchy.banca);
       if (hierarchy.dataProva) setDataProva(hierarchy.dataProva);
       if (hierarchy.status) setStatus(hierarchy.status);
-      setConteudo(text);
+      setConteudo(hierarchy.rawText || text);
 
       const infoParts: string[] = [];
       if (hierarchy.materias.length > 0) infoParts.push(`${hierarchy.materias.length} matérias`);
       if (hierarchy.totalTopicos > 0) infoParts.push(`${hierarchy.totalTopicos} tópicos identificados`);
 
       const summary = infoParts.length > 0 ? ` (${infoParts.join(', ')})` : '';
-      setUploadSuccessMsg(`Arquivo "${fileName || 'edital.md'}" carregado com sucesso!${summary}`);
-    } catch (err) {
-      setError('Erro ao processar arquivo Markdown.');
+      setUploadSuccessMsg(`Arquivo "${fileName || 'edital'}" (${parsed.formatoDetectado.toUpperCase()}) carregado!${summary}`);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao processar arquivo JSON ou Markdown.');
     }
   };
 
@@ -152,7 +139,15 @@ export const EditalModal: React.FC<EditalModalProps> = ({
   };
 
   const handleLoadSample = () => {
-    processFileContent(SAMPLE_MD_EDITAL, 'exemplo_edital_tce.md');
+    processFileContent(EDITAL_TEMPLATE_JSON, 'exemplo_edital_tce.json');
+  };
+
+  const handleCopyPdfPrompt = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(EDITAL_AI_PROMPT_JSON);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2200);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -192,7 +187,7 @@ export const EditalModal: React.FC<EditalModalProps> = ({
                 {edital ? 'Editar edital' : 'Cadastrar novo edital'}
               </h2>
               <span className="text-[11px] text-zinc-500 font-sans">
-                Preencha manualmente ou envie um arquivo Markdown (.md)
+                Preencha manualmente ou envie um arquivo JSON (.json) ou Markdown (.md)
               </span>
             </div>
           </div>
@@ -213,21 +208,32 @@ export const EditalModal: React.FC<EditalModalProps> = ({
             </div>
           )}
 
-          {/* Upload .md Dropzone */}
+          {/* Upload .json / .md Dropzone */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center justify-between flex-wrap gap-2 mb-1.5">
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
                 <FileCode className="w-3.5 h-3.5 text-zinc-700" />
-                <span>Alimentar via Arquivo .md (Markdown)</span>
+                <span>Alimentar via Arquivo (.json ou .md)</span>
               </label>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-900 hover:underline inline-flex items-center gap-1"
-              >
-                <Sparkles className="w-3 h-3 text-amber-600" />
-                <span>Carregar exemplo .md</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleCopyPdfPrompt}
+                  className="text-[11px] font-semibold text-zinc-700 hover:text-zinc-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  title="Copiar prompt pronto para converter PDF do edital em JSON usando Gemini/ChatGPT"
+                >
+                  {copiedPrompt ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-zinc-500" />}
+                  <span>{copiedPrompt ? 'Prompt copiado!' : 'Copiar Prompt p/ PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-600" />
+                  <span>Exemplo JSON</span>
+                </button>
+              </div>
             </div>
 
             <div
@@ -244,13 +250,13 @@ export const EditalModal: React.FC<EditalModalProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".md,.markdown,.txt"
+                accept=".json,.md,.markdown,.txt"
                 onChange={handleFileUpload}
                 className="hidden"
               />
               <Upload className="w-5 h-5 text-zinc-500 mx-auto mb-1.5" />
               <p className="text-xs font-semibold text-zinc-800">
-                Arraste seu arquivo <span className="font-mono text-zinc-900 bg-zinc-200/80 px-1.5 py-0.5 rounded">.md</span> aqui ou clique para selecionar
+                Arraste seu arquivo <span className="font-mono text-zinc-900 bg-zinc-200/80 px-1.5 py-0.5 rounded">.json</span> ou <span className="font-mono text-zinc-900 bg-zinc-200/80 px-1.5 py-0.5 rounded">.md</span> aqui ou clique para selecionar
               </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">
                 Preenche automaticamente órgão, cargo, banca, data da prova e conteúdo programático
@@ -345,15 +351,15 @@ export const EditalModal: React.FC<EditalModalProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Conteúdo programático / tópicos em Markdown
+                  Conteúdo programático (JSON ou Markdown)
                 </label>
                 <div className="flex items-center gap-2">
                   {conteudo.trim().length > 10 && onOpenSmartStructurer && (
                     <button
                       type="button"
                       onClick={() => {
-                        const hierarchy = parseSmartEditalHierarchy(conteudo, nome || 'Edital');
-                        onOpenSmartStructurer(hierarchy);
+                        const hierarchy = parseEditalContentSafe(conteudo, nome || 'Edital');
+                        onOpenSmartStructurer(hierarchy, edital?.id);
                       }}
                       className="text-[11px] font-bold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
                     >
@@ -371,7 +377,7 @@ export const EditalModal: React.FC<EditalModalProps> = ({
                 value={conteudo}
                 onChange={(e) => setConteudo(e.target.value)}
                 rows={5}
-                placeholder="Cole ou edite a ementa de disciplinas, pontos específicos e referências..."
+                placeholder="Cole o JSON ou Markdown do edital, ou suba o arquivo acima..."
                 className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900 placeholder-zinc-400 focus:outline-hidden focus:border-zinc-900 focus:bg-white transition-all shadow-2xs font-mono leading-relaxed"
               />
             </div>
@@ -383,8 +389,8 @@ export const EditalModal: React.FC<EditalModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const hierarchy = parseSmartEditalHierarchy(conteudo, nome || 'Edital');
-                  onOpenSmartStructurer(hierarchy);
+                  const hierarchy = parseEditalContentSafe(conteudo, nome || 'Edital');
+                  onOpenSmartStructurer(hierarchy, edital?.id);
                 }}
                 className="px-3 py-1.5 text-xs font-semibold text-zinc-800 bg-zinc-100 hover:bg-zinc-200 border border-zinc-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
               >

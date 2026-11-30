@@ -1,4 +1,4 @@
-import { AppState, PontoEstudo, Edital, Cronograma, BlocoHorario, SessaoEstudo, ErroEstudo } from '../types';
+import { AppState, PontoEstudo, Edital, Cronograma, BlocoHorario, SessaoEstudo, ErroEstudo, Simulado } from '../types';
 import { DEFAULT_SUBJECT_COLORS, RAW_SEED_PONTOS, RAW_SEED_EDITAIS, DEFAULT_CRONOGRAMAS } from '../data/seed';
 import { uid } from './helpers';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -273,6 +273,156 @@ export function getDefaultCadernoErros(): ErroEstudo[] {
   ];
 }
 
+export function getDefaultSimulados(): Simulado[] {
+  const agora = Date.now();
+  return [
+    {
+      id: 'simulado-seed-1',
+      cronogramaId: 'cronograma-geral',
+      titulo: 'Simulado Diagnóstico — Direito Público #01',
+      banca: 'FGV',
+      data: '2026-11-28',
+      modeloCorrecao: 'padrao',
+      notaCorteAlvo: 75,
+      tempoLimiteMinutos: 45,
+      tempoGastoSegundos: 0,
+      status: 'nao_iniciado',
+      questoes: [
+        {
+          id: 'sq-seed-1',
+          numero: 1,
+          materia: 'Constitucional',
+          topico: 'Processo Legislativo — Veto Presidencial',
+          enunciado:
+            'Sobre a apreciação do veto presidencial pelo Congresso Nacional nos termos da Constituição Federal de 1988, assinale a alternativa correta:',
+          alternativas: [
+            {
+              letra: 'A',
+              texto: 'O veto será apreciado em cada Casa separadamente, no prazo de 45 dias, exigindo maioria simples para rejeição.'
+            },
+            {
+              letra: 'B',
+              texto: 'O veto será apreciado em sessão conjunta, dentro de trinta dias a contar de seu recebimento, só podendo ser rejeitado pelo voto da maioria absoluta dos Deputados e Senadores.'
+            },
+            {
+              letra: 'C',
+              texto: 'O veto parcial pode recair sobre expressão isolada dentro de um inciso, desde que não altere o sentido da norma.'
+            },
+            {
+              letra: 'D',
+              texto: 'O Presidente da República dispõe de 15 dias corridos para vetar o projeto de lei.'
+            }
+          ],
+          gabarito: 'B',
+          resolucao:
+            'Art. 66, § 4º, CF/88: o veto será apreciado em sessão conjunta, dentro de trinta dias a contar de seu recebimento, só podendo ser rejeitado pelo voto da maioria absoluta dos Deputados e Senadores. Além disso, o prazo para vetar é de 15 dias úteis (§ 1º) e o veto parcial somente abrange texto integral de artigo, parágrafo, inciso ou alínea (§ 2º).',
+          fonte: 'Art. 66, §§ 1º, 2º e 4º, CF/88',
+          respostaUsuario: null,
+          enviadoCadernoErros: false
+        },
+        {
+          id: 'sq-seed-2',
+          numero: 2,
+          materia: 'Administrativo',
+          topico: 'Atos Administrativos — Anulação e Revogação',
+          enunciado:
+            'Constatada ilegalidade insanável em ato administrativo concessivo de vantagem financeira, a Administração Pública deve:',
+          alternativas: [
+            {
+              letra: 'A',
+              texto: 'Revogar o ato com efeitos ex nunc, por conveniência e oportunidade.'
+            },
+            {
+              letra: 'B',
+              texto: 'Anular o ato com base na autotutela, observados o contraditório e o prazo decadencial quando houver efeitos favoráveis a destinatário de boa-fé.'
+            },
+            {
+              letra: 'C',
+              texto: 'Aguardar necessariamente decisão judicial transitada em julgado para retirar o ato do ordenamento.'
+            },
+            {
+              letra: 'D',
+              texto: 'Convalidar automaticamente o ato, pois vícios de competência exclusiva são sempre sanáveis.'
+            }
+          ],
+          gabarito: 'B',
+          resolucao:
+            'Pela Súmula 473 do STF e pelo Art. 54 da Lei 9.784/99, a Administração deve anular seus próprios atos quando eivados de ilegalidade (autotutela), respeitando o prazo decadencial de 5 anos para atos de que decorram efeitos favoráveis aos destinatários de boa-fé.',
+          fonte: 'Súmula 473 STF · Art. 54, Lei 9.784/99',
+          respostaUsuario: null,
+          enviadoCadernoErros: false
+        },
+        {
+          id: 'sq-seed-3',
+          numero: 3,
+          materia: 'Processo Civil',
+          topico: 'Normas Fundamentais — Vedação à Decisão Surpresa',
+          enunciado:
+            'De acordo com o Art. 10 do CPC/2015, em relação às matérias sobre as quais o magistrado deva decidir de ofício:',
+          alternativas: [
+            {
+              letra: 'A',
+              texto: 'O juiz pode decidir imediatamente sem ouvir as partes, por se tratar de matéria de ordem pública.'
+            },
+            {
+              letra: 'B',
+              texto: 'O juiz não pode decidir, em grau algum de jurisdição, com base em fundamento a respeito do qual não se tenha dado às partes oportunidade de se manifestar.'
+            },
+            {
+              letra: 'C',
+              texto: 'A oitiva prévia das partes é exigida apenas em primeiro grau, sendo dispensada nos tribunais.'
+            },
+            {
+              letra: 'D',
+              texto: 'A vedação à decisão surpresa aplica-se apenas à prescrição, não alcançando a decadência.'
+            }
+          ],
+          gabarito: 'B',
+          resolucao:
+            'Literalidade do Art. 10 do CPC/2015: o juiz não pode decidir, em grau algum de jurisdição, com base em fundamento a respeito do qual não se tenha dado às partes oportunidade de se manifestar, ainda que se trate de matéria sobre a qual deva decidir de ofício.',
+          fonte: 'Art. 10, CPC/2015',
+          respostaUsuario: null,
+          enviadoCadernoErros: false
+        },
+        {
+          id: 'sq-seed-4',
+          numero: 4,
+          materia: 'Civil',
+          topico: 'LINDB — Vigência das Leis',
+          enunciado:
+            'Salvo disposição contrária, a lei brasileira começa a vigorar em todo o país e nos Estados estrangeiros, quando admitida, respectivamente:',
+          alternativas: [
+            {
+              letra: 'A',
+              texto: 'Na data da publicação e 45 dias depois.'
+            },
+            {
+              letra: 'B',
+              texto: '30 dias depois de oficialmente publicada e 90 dias depois.'
+            },
+            {
+              letra: 'C',
+              texto: '45 dias depois de oficialmente publicada e 3 meses depois de oficialmente publicada.'
+            },
+            {
+              letra: 'D',
+              texto: '45 dias úteis depois da publicação e 6 meses depois.'
+            }
+          ],
+          gabarito: 'C',
+          resolucao:
+            'Art. 1º, caput e § 1º da LINDB: no país, 45 dias depois de oficialmente publicada; nos Estados estrangeiros, 3 meses depois de oficialmente publicada.',
+          fonte: 'Art. 1º, caput e § 1º, LINDB',
+          respostaUsuario: null,
+          enviadoCadernoErros: false
+        }
+      ],
+      createdAt: agora - 86400000 * 2,
+      updatedAt: agora - 86400000 * 2
+    }
+  ];
+}
+
 // Cronograma totalmente vazio para novos usuários cadastrados
 export function getEmptyUserState(): AppState {
   const defaultCronograma: Cronograma = {
@@ -292,13 +442,15 @@ export function getEmptyUserState(): AppState {
     gradeSemanal: [],
     sessoesEstudo: [],
     cadernoErros: [],
+    simulados: [],
+    metaDiariaMinutos: 180,
     ui: {
       view: 'semanal',
-      activeTab: 'pontos',
+      activeTab: 'hoje',
       tipoEstudoFilter: 'todos',
       sidebarCollapsed: false
     },
-    migs: ['v4-visual-identity', 'v3-multi-cronogramas', 'v5-weekly-focus', 'v6-caderno-erros']
+    migs: ['v4-visual-identity', 'v3-multi-cronogramas', 'v5-weekly-focus', 'v6-caderno-erros', 'v7-simulados-legislacao']
   };
 }
 
@@ -341,13 +493,15 @@ export function getInitialState(): AppState {
     gradeSemanal: getDefaultGradeSemanal(),
     sessoesEstudo: getDefaultSessoesEstudo(),
     cadernoErros: getDefaultCadernoErros(),
+    simulados: getDefaultSimulados(),
+    metaDiariaMinutos: 180,
     ui: {
       view: 'semanal',
-      activeTab: 'pontos',
+      activeTab: 'hoje',
       tipoEstudoFilter: 'todos',
       sidebarCollapsed: false
     },
-    migs: ['v4-visual-identity', 'v5-weekly-focus', 'v6-caderno-erros']
+    migs: ['v4-visual-identity', 'v5-weekly-focus', 'v6-caderno-erros', 'v7-simulados-legislacao']
   };
 }
 
@@ -472,9 +626,21 @@ export function validateState(parsed: any, fallbackToEmpty = false): AppState {
     ? parsed.cadernoErros
     : (fallbackToEmpty ? [] : getDefaultCadernoErros());
 
+  const simulados: Simulado[] = Array.isArray(parsed.simulados)
+    ? parsed.simulados
+    : (fallbackToEmpty ? [] : getDefaultSimulados());
+
+  const metaDiariaMinutos: number =
+    typeof parsed.metaDiariaMinutos === 'number' && parsed.metaDiariaMinutos > 0
+      ? parsed.metaDiariaMinutos
+      : 180;
+
+  const rawActiveTab = parsed.ui?.activeTab || 'hoje';
+  const safeActiveTab = rawActiveTab === 'legislacao' ? 'hoje' : rawActiveTab;
+
   const ui = {
     view: parsed.ui?.view || 'semanal',
-    activeTab: parsed.ui?.activeTab || 'pontos',
+    activeTab: safeActiveTab,
     calMes: parsed.ui?.calMes,
     tipoEstudoFilter: parsed.ui?.tipoEstudoFilter || 'todos',
     sidebarCollapsed: Boolean(parsed.ui?.sidebarCollapsed)
@@ -489,9 +655,11 @@ export function validateState(parsed: any, fallbackToEmpty = false): AppState {
     gradeSemanal,
     sessoesEstudo,
     cadernoErros,
+    simulados,
+    metaDiariaMinutos,
     materiaOrder,
     ui,
-    migs: ['v4-user-isolated', 'v5-weekly-focus', 'v6-caderno-erros']
+    migs: ['v4-user-isolated', 'v5-weekly-focus', 'v6-caderno-erros', 'v7-simulados']
   };
 }
 
