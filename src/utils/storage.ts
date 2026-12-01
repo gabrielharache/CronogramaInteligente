@@ -635,12 +635,9 @@ export function validateState(parsed: any, fallbackToEmpty = false): AppState {
       ? parsed.metaDiariaMinutos
       : 180;
 
-  const rawActiveTab = parsed.ui?.activeTab || 'hoje';
-  const safeActiveTab = rawActiveTab === 'legislacao' ? 'hoje' : rawActiveTab;
-
   const ui = {
     view: parsed.ui?.view || 'semanal',
-    activeTab: safeActiveTab,
+    activeTab: 'hoje' as const,
     calMes: parsed.ui?.calMes,
     tipoEstudoFilter: parsed.ui?.tipoEstudoFilter || 'todos',
     sidebarCollapsed: Boolean(parsed.ui?.sidebarCollapsed)

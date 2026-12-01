@@ -73,6 +73,7 @@ interface CronogramaDashboardProps {
 
 function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const [state, setState] = useState<AppState>(() => loadLocalUserState(userId));
+  const [activeTab, setActiveTab] = useState<TabMode>('hoje');
   const [theme, setTheme] = useState<'light' | 'dark' | 'sepia'>(() => {
     const saved = localStorage.getItem('estante_estudos_theme');
     return (saved as 'light' | 'dark' | 'sepia') || 'light';
@@ -254,10 +255,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     });
     setIsFocusDurationModalOpen(false);
     setFocusTargetPonto(null);
-    setState(prev => ({
-      ...prev,
-      ui: { ...prev.ui, activeTab: 'foco' }
-    }));
+    setActiveTab('foco');
   }, [focusTargetPonto]);
 
   const handleDeleteSessao = useCallback((id: string) => {
@@ -330,10 +328,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       notas: '',
       tipoEstudo: config.tipoEstudo
     });
-    setState(prev => ({
-      ...prev,
-      ui: { ...prev.ui, activeTab: 'foco' }
-    }));
+    setActiveTab('foco');
   }, []);
 
   const handleFinishFloatingTimer = useCallback(() => {
@@ -506,6 +501,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const handleResetToInitial = useCallback(async () => {
     const initial = userId ? getEmptyUserState() : getInitialState();
     setState(initial);
+    setActiveTab('hoje');
     saveLocalUserState(initial, userId);
     await executeCloudSave(initial);
   }, [userId, executeCloudSave]);
@@ -1177,13 +1173,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         cronogramas: nextCronogramas,
         pontos: [...prev.pontos, ...newPontos],
         materiasCores: nextColors,
-        activeCronogramaId: targetCroId,
-        ui: {
-          ...prev.ui,
-          activeTab: 'pontos'
-        }
+        activeCronogramaId: targetCroId
       };
     });
+    setActiveTab('pontos');
 
     confetti({
       particleCount: 70,
@@ -1374,9 +1367,9 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   const handleSwitchToCronograma = useCallback((cronogramaId: string) => {
     setState(prev => ({
       ...prev,
-      activeCronogramaId: cronogramaId,
-      ui: { ...prev.ui, activeTab: 'pontos' }
+      activeCronogramaId: cronogramaId
     }));
+    setActiveTab('pontos');
   }, []);
 
   const handleCriarCronogramaParaEdital = useCallback((edital: Edital) => {
@@ -1392,9 +1385,9 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     setState(prev => ({
       ...prev,
       cronogramas: [...prev.cronogramas, newCro],
-      activeCronogramaId: newId,
-      ui: { ...prev.ui, activeTab: 'pontos' }
+      activeCronogramaId: newId
     }));
+    setActiveTab('pontos');
   }, []);
 
   const handleOpenImportForEdital = useCallback((edital: Edital) => {
@@ -1692,10 +1685,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       return {
         ...prev,
         simulados: [simulado, ...(prev.simulados || [])],
-        materiasCores: nextColors,
-        ui: { ...prev.ui, activeTab: 'simulados' }
+        materiasCores: nextColors
       };
     });
+    setActiveTab('simulados');
     setToastNotification(`Simulado "${simulado.titulo}" cadastrado com ${simulado.questoes.length} questões.`);
     setTimeout(() => setToastNotification(null), 3500);
   }, []);
@@ -1887,10 +1880,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         cronogramas: nextCronogramas,
         pontos: nextPontos,
         materiasCores: nextColors,
-        activeCronogramaId: targetCronId,
-        ui: { ...prev.ui, activeTab: 'pontos' }
+        activeCronogramaId: targetCronId
       };
     });
+    setActiveTab('pontos');
 
     setToastNotification(`${points.length} ${points.length === 1 ? 'card importado' : 'cards importados'} com sucesso!`);
     setTimeout(() => setToastNotification(null), 3500);
@@ -1901,8 +1894,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       {/* Streamlined Left Navigation Sidebar */}
       <SidebarNav
         state={state}
-        activeTab={state.ui.activeTab}
-        onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
         editaisCount={state.editais.length}
         pontosCount={activeSchedulePoints.length}
         isOpenMobile={isMobileSidebarOpen}
@@ -1933,7 +1926,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         {/* Top Bar + Unified Today & Progress Strip */}
         <Header
           state={state}
-          activeTab={state.ui.activeTab}
+          activeTab={activeTab}
           theme={theme}
           onThemeChange={setTheme}
           materias={materias}
@@ -1953,13 +1946,13 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
 
         {/* Main Content Area (Single clean column — full width for wide schedule/calendar views) */}
         <main className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 ${
-          state.ui.activeTab === 'organizacao_semanal' ||
-          (state.ui.activeTab === 'pontos' && state.ui.view === 'calendario')
+          activeTab === 'organizacao_semanal' ||
+          (activeTab === 'pontos' && state.ui.view === 'calendario')
             ? 'max-w-none'
             : 'max-w-6xl mx-auto'
         }`}>
           {/* TAB 0: Painel Hoje Unificado */}
-          {state.ui.activeTab === 'hoje' && (
+          {activeTab === 'hoje' && (
             <HojeView
               pontos={activeSchedulePoints}
               erros={activeScheduleErros}
@@ -1974,7 +1967,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
               onStartFocus={handleStartFocus}
               onStartQuickFocus={handleStartQuickFocus}
               onOpenDetailPonto={(p) => handleOpenDetailDrawer(p, 'resumo')}
-              onNavigateTab={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+              onNavigateTab={setActiveTab}
               onNewPonto={() => {
                 setEditingPonto(null);
                 setInitialDateForNewPonto(hojeStr());
@@ -1987,7 +1980,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB 1: Pontos de Estudo (Cronograma) */}
-          {state.ui.activeTab === 'pontos' && (
+          {activeTab === 'pontos' && (
             <div className="w-full">
               <FilterBar
                 search={search}
@@ -2120,7 +2113,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB 2: Organização Semanal (Hour-by-hour planner) */}
-          {state.ui.activeTab === 'organizacao_semanal' && (
+          {activeTab === 'organizacao_semanal' && (
             <WeeklyScheduleView
               gradeSemanal={state.gradeSemanal || []}
               grade={state.gradeSemanal || []}
@@ -2138,7 +2131,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB 3: Modo Foco & Estudo Líquido */}
-          {state.ui.activeTab === 'foco' && (
+          {activeTab === 'foco' && (
             <FocusTimerView
               materias={materias}
               materiasCores={state.materiasCores}
@@ -2156,7 +2149,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB: Revisões (Radar de Revisão Ativa) */}
-          {state.ui.activeTab === 'revisao' && (
+          {activeTab === 'revisao' && (
             <RevisaoView
               pontos={activeSchedulePoints}
               materiasCores={state.materiasCores}
@@ -2170,7 +2163,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB: Caderno de Erros */}
-          {state.ui.activeTab === 'caderno_erros' && (
+          {activeTab === 'caderno_erros' && (
             <CadernoErrosView
               erros={activeScheduleErros}
               pontos={activeSchedulePoints}
@@ -2186,7 +2179,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB: Simulados Completos */}
-          {state.ui.activeTab === 'simulados' && (
+          {activeTab === 'simulados' && (
             <SimuladosView
               simulados={activeScheduleSimulados}
               materiasCores={state.materiasCores}
@@ -2194,14 +2187,12 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
               onUpdateSimulado={handleUpdateSimulado}
               onDeleteSimulado={handleDeleteSimulado}
               onSyncErrorsToCaderno={handleSyncSimuladoErrorsToCaderno}
-              onNavigateToCadernoErros={() =>
-                setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: 'caderno_erros' } }))
-              }
+              onNavigateToCadernoErros={() => setActiveTab('caderno_erros')}
             />
           )}
 
           {/* TAB 4: Editais & Concursos */}
-          {state.ui.activeTab === 'editais' && (
+          {activeTab === 'editais' && (
             <EditaisView
               editais={state.editais}
               cronogramas={state.cronogramas}
@@ -2228,7 +2219,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           )}
 
           {/* TAB 5: Desempenho & Estatísticas (including liquid hours) */}
-          {state.ui.activeTab === 'desempenho' && (
+          {activeTab === 'desempenho' && (
             <PerformanceView
               pontos={activeSchedulePoints}
               allPontos={state.pontos}
@@ -2240,7 +2231,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
                 setDetailPonto(p);
                 setIsDetailModalOpen(true);
               }}
-              onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+              onTabChange={setActiveTab}
             />
           )}
         </main>
@@ -2256,8 +2247,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
 
       {/* Mobile Thumb-Friendly Bottom Navigation */}
       <MobileBottomNav
-        activeTab={state.ui.activeTab}
-        onTabChange={(tab) => setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: tab } }))}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
         onOpenMenu={() => setIsMobileSidebarOpen(true)}
         isTimerRunning={activeTimer.isRunning}
         revisionCount={mobileRevisionCount}
@@ -2491,7 +2482,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       />
 
       {/* Floating Focus Timer Mini-Player (visible across all non-foco tabs when timer is active/paused) */}
-      {state.ui.activeTab !== 'foco' && (
+      {activeTab !== 'foco' && (
         <FloatingTimerWidget
           activeTimer={activeTimer}
           materiaCor={state.materiasCores[activeTimer.materia] || '#18181b'}
@@ -2499,9 +2490,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           onResume={() => setActiveTimer(prev => ({ ...prev, isRunning: true }))}
           onFinishAndSave={handleFinishFloatingTimer}
           onReset={() => setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }))}
-          onOpenFocusTab={() =>
-            setState(prev => ({ ...prev, ui: { ...prev.ui, activeTab: 'foco' } }))
-          }
+          onOpenFocusTab={() => setActiveTab('foco')}
         />
       )}
 
