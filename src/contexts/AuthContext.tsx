@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, openedFromPasswordRecoveryLink } from '../lib/supabase';
 
 interface AuthContextType {
   user: User | null;
@@ -13,6 +13,10 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   loginAsGuest: () => void;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
+  /** true quando a pessoa entrou pelo link de recuperação e ainda precisa criar a senha nova */
+  isPasswordRecovery: boolean;
+  updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  finishPasswordRecovery: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -26,6 +30,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isGuest, setIsGuest] = useState<boolean>(() => {
     return localStorage.getItem(GUEST_STORAGE_KEY) === 'true';
   });
+
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(
+    () => openedFromPasswordRecoveryLink && isSupabaseConfigured()
+  );
 
   const isConfigured = isSupabaseConfigured();
 
@@ -50,7 +58,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     });
 
     // Listen for auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
@@ -135,6 +148,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const signOut = async () => {
+    setIsPasswordRecovery(false);
     setIsGuest(false);
     localStorage.removeItem(GUEST_STORAGE_KEY);
     if (isConfigured) {
@@ -169,6 +183,35 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  const updatePassword = async (newPassword: string) => {
+    if (!isConfigured) {
+      return { error: 'O Supabase ainda não foi configurado.' };
+    }
+
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        let msg = error.message;
+        if (msg.includes('Password should be at least')) {
+          msg = 'A senha deve ter pelo menos 6 caracteres.';
+        } else if (msg.toLowerCase().includes('different from the old password')) {
+          msg = 'Escolha uma senha diferente da anterior.';
+        } else if (msg.toLowerCase().includes('session') || msg.toLowerCase().includes('jwt')) {
+          msg = 'O link de recuperação expirou. Peça um novo link na tela de login.';
+        }
+        return { error: msg };
+      }
+      setIsPasswordRecovery(false);
+      return { error: null };
+    } catch (err: any) {
+      return { error: err.message || 'Erro inesperado ao salvar a nova senha.' };
+    }
+  };
+
+  const finishPasswordRecovery = () => {
+    setIsPasswordRecovery(false);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -182,6 +225,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         signOut,
         loginAsGuest,
         resetPassword,
+        isPasswordRecovery,
+        updatePassword,
+        finishPasswordRecovery,
       }}
     >
       {children}

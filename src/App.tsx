@@ -26,10 +26,22 @@ import {
 } from './utils/storage';
 import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica, calcularPercentualAcerto } from './utils/helpers';
 import { normalizarGabaritoParaQuestao } from './utils/simuladoParser';
+import {
+  ActiveTimerState,
+  TimerStartConfig,
+  advanceTimer,
+  createIdleTimer,
+  createRunningTimer,
+  pauseActiveTimer,
+  resumeActiveTimer,
+  resetActiveTimer,
+  playTimerChime
+} from './utils/focusTimer';
 import { COLOR_PALETTE } from './data/seed';
 import confetti from 'canvas-confetti';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthPage } from './components/auth/AuthPage';
+import { UpdatePasswordPage } from './components/auth/UpdatePasswordPage';
 
 // Components
 import { Header } from './components/Header';
@@ -157,34 +169,19 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   }, []);
 
   // Active Focus Timer state managed at App level (persisted to localStorage so refresh never loses progress)
+  // O tempo é calculado pelo relógio (runStartedAt), e não pela contagem de tiques,
+  // porque o navegador atrasa ou suspende os tiques com a aba em segundo plano ou o celular bloqueado.
   const TIMER_STORAGE_KEY = `estante_estudos_active_timer_${userId || 'guest'}`;
-  const [activeTimer, setActiveTimer] = useState<{
-    isRunning: boolean;
-    mode: 'cronometro' | 'pomodoro' | 'pausa';
-    secondsElapsed: number;
-    targetSeconds: number;
-    materia: string;
-    assunto: string;
-    pontoId?: string;
-    cronogramaId?: string;
-    marcarComoLido: boolean;
-    notas: string;
-    tipoEstudo?: TipoEstudo;
-  }>(() => {
+  const [activeTimer, setActiveTimer] = useState<ActiveTimerState>(() => {
     try {
       const savedRaw = localStorage.getItem(TIMER_STORAGE_KEY);
       if (savedRaw) {
         const parsed = JSON.parse(savedRaw);
         if (parsed && typeof parsed.secondsElapsed === 'number') {
-          let elapsed = parsed.secondsElapsed;
-          if (parsed.isRunning && typeof parsed.savedAt === 'number') {
-            const diffSec = Math.max(0, Math.floor((Date.now() - parsed.savedAt) / 1000));
-            elapsed += diffSec;
-          }
-          return {
+          const restored: ActiveTimerState = {
             isRunning: Boolean(parsed.isRunning),
             mode: parsed.mode || 'pomodoro',
-            secondsElapsed: elapsed,
+            secondsElapsed: parsed.secondsElapsed,
             targetSeconds: parsed.targetSeconds ?? 50 * 60,
             materia: parsed.materia || '',
             assunto: parsed.assunto || '',
@@ -192,21 +189,22 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
             cronogramaId: parsed.cronogramaId,
             marcarComoLido: parsed.marcarComoLido ?? true,
             notas: parsed.notas || '',
-            tipoEstudo: parsed.tipoEstudo
+            tipoEstudo: parsed.tipoEstudo,
+            runStartedAt: typeof parsed.runStartedAt === 'number' ? parsed.runStartedAt : null,
+            elapsedBeforeRun: typeof parsed.elapsedBeforeRun === 'number' ? parsed.elapsedBeforeRun : parsed.secondsElapsed,
+            completedAt: typeof parsed.completedAt === 'number' ? parsed.completedAt : null
           };
+          if (restored.isRunning && restored.runStartedAt === null) {
+            // Formato antigo (sem runStartedAt): conta a partir do último registro salvo
+            restored.runStartedAt = typeof parsed.savedAt === 'number' ? Math.min(parsed.savedAt, Date.now()) : Date.now();
+            restored.elapsedBeforeRun = parsed.secondsElapsed;
+          }
+          // Recalcula o tempo e encerra o Pomodoro que terminou com o app fechado (sem som)
+          return advanceTimer(restored, Date.now());
         }
       }
     } catch (_) {}
-    return {
-      isRunning: false,
-      mode: 'pomodoro',
-      secondsElapsed: 0,
-      targetSeconds: 50 * 60,
-      materia: '',
-      assunto: '',
-      marcarComoLido: true,
-      notas: ''
-    };
+    return createIdleTimer();
   });
 
   useEffect(() => {
@@ -222,16 +220,50 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     } catch (_) {}
   }, [activeTimer, TIMER_STORAGE_KEY]);
 
+  // Atualiza o tempo mostrado a cada segundo e logo que o app volta ao primeiro plano
   useEffect(() => {
     if (!activeTimer.isRunning) return;
-    const interval = setInterval(() => {
-      setActiveTimer(prev => {
-        if (!prev.isRunning) return prev;
-        return { ...prev, secondsElapsed: prev.secondsElapsed + 1 };
-      });
-    }, 1000);
-    return () => clearInterval(interval);
+    const tick = () => setActiveTimer(prev => advanceTimer(prev, Date.now()));
+    const interval = setInterval(tick, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', tick);
+    };
   }, [activeTimer.isRunning]);
+
+  // Pomodoro concluído: toca o alerta e avisa uma única vez, em qualquer aba do app
+  const lastCompletedAtRef = useRef<number | null>(activeTimer.completedAt);
+  useEffect(() => {
+    const completedAt = activeTimer.completedAt;
+    if (!completedAt || completedAt === lastCompletedAtRef.current) return;
+    lastCompletedAtRef.current = completedAt;
+    playTimerChime();
+    const mins = Math.max(1, Math.round(activeTimer.targetSeconds / 60));
+    setToastNotification(`Pomodoro de ${mins} min concluído. Salve a sessão quando quiser.`);
+    setTimeout(() => setToastNotification(null), 5000);
+  }, [activeTimer.completedAt, activeTimer.targetSeconds]);
+
+  const startTimer = useCallback((config: TimerStartConfig) => {
+    setActiveTimer(createRunningTimer(config, Date.now()));
+  }, []);
+
+  const pauseTimer = useCallback(() => {
+    setActiveTimer(prev => pauseActiveTimer(prev, Date.now()));
+  }, []);
+
+  const resumeTimer = useCallback(() => {
+    setActiveTimer(prev => resumeActiveTimer(prev, Date.now()));
+  }, []);
+
+  const resetTimer = useCallback(() => {
+    setActiveTimer(prev => resetActiveTimer(prev));
+  }, []);
 
   const handleStartFocus = useCallback((ponto: PontoEstudo) => {
     setFocusTargetPonto(ponto);
@@ -240,10 +272,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
 
   const handleConfirmStartFocus = useCallback((minutes: number, mode: 'pomodoro' | 'cronometro') => {
     if (!focusTargetPonto) return;
-    setActiveTimer({
-      isRunning: true,
+    startTimer({
       mode: mode,
-      secondsElapsed: 0,
       targetSeconds: minutes * 60,
       materia: focusTargetPonto.materia,
       assunto: focusTargetPonto.titulo,
@@ -256,7 +286,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     setIsFocusDurationModalOpen(false);
     setFocusTargetPonto(null);
     setActiveTab('foco');
-  }, [focusTargetPonto]);
+  }, [focusTargetPonto, startTimer]);
 
   const handleDeleteSessao = useCallback((id: string) => {
     setState(prev => ({
@@ -316,10 +346,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     assunto: string;
     tipoEstudo?: TipoEstudo;
   }) => {
-    setActiveTimer({
-      isRunning: true,
+    startTimer({
       mode: 'pomodoro',
-      secondsElapsed: 0,
       targetSeconds: 50 * 60,
       materia: config.materia,
       assunto: config.assunto,
@@ -329,7 +357,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       tipoEstudo: config.tipoEstudo
     });
     setActiveTab('foco');
-  }, []);
+  }, [startTimer]);
 
   const handleFinishFloatingTimer = useCallback(() => {
     if (activeTimer.secondsElapsed < 10) return;
@@ -351,10 +379,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       activeTimer.marcarComoLido ? activeTimer.pontoId : undefined
     );
     const mins = Math.max(1, Math.round(activeTimer.secondsElapsed / 60));
-    setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }));
+    resetTimer();
     setToastNotification(`Sessão de ${mins} min salva em ${activeTimer.materia || 'Estudo Geral'}.`);
     setTimeout(() => setToastNotification(null), 3500);
-  }, [activeTimer, handleSaveSessao]);
+  }, [activeTimer, handleSaveSessao, resetTimer]);
 
   const handleUpdateMetaDiaria = useCallback((minutos: number) => {
     setState(prev => ({
@@ -2141,10 +2169,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
               onDeleteSessao={handleDeleteSessao}
               onUpdateSessao={handleUpdateSessao}
               activeTimer={activeTimer}
-              onStartTimer={(cfg) => setActiveTimer({ ...cfg, isRunning: true, secondsElapsed: 0 })}
-              onPauseTimer={() => setActiveTimer(prev => ({ ...prev, isRunning: false }))}
-              onResumeTimer={() => setActiveTimer(prev => ({ ...prev, isRunning: true }))}
-              onResetTimer={() => setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }))}
+              onStartTimer={startTimer}
+              onPauseTimer={pauseTimer}
+              onResumeTimer={resumeTimer}
+              onResetTimer={resetTimer}
             />
           )}
 
@@ -2486,10 +2514,10 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         <FloatingTimerWidget
           activeTimer={activeTimer}
           materiaCor={state.materiasCores[activeTimer.materia] || '#18181b'}
-          onPause={() => setActiveTimer(prev => ({ ...prev, isRunning: false }))}
-          onResume={() => setActiveTimer(prev => ({ ...prev, isRunning: true }))}
+          onPause={pauseTimer}
+          onResume={resumeTimer}
           onFinishAndSave={handleFinishFloatingTimer}
-          onReset={() => setActiveTimer(prev => ({ ...prev, isRunning: false, secondsElapsed: 0 }))}
+          onReset={resetTimer}
           onOpenFocusTab={() => setActiveTab('foco')}
         />
       )}
@@ -2505,7 +2533,7 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
 }
 
 function MainAppContent() {
-  const { user, loading, isGuest } = useAuth();
+  const { user, loading, isGuest, isPasswordRecovery } = useAuth();
 
   if (loading) {
     return (
@@ -2514,6 +2542,11 @@ function MainAppContent() {
         <p className="text-zinc-500 text-sm font-medium">Carregando seu cronograma...</p>
       </div>
     );
+  }
+
+  // Entrou pelo link de "Esqueci minha senha": primeiro cria a senha nova
+  if (isPasswordRecovery) {
+    return <UpdatePasswordPage />;
   }
 
   if (!user && !isGuest) {

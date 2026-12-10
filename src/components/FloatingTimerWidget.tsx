@@ -49,6 +49,13 @@ export const FloatingTimerWidget: React.FC<FloatingTimerWidgetProps> = ({
   const isVisible = activeTimer.isRunning || activeTimer.secondsElapsed > 0;
   if (!isVisible) return null;
 
+  // Pomodoro que chegou ao fim: não há o que retomar, só salvar ou descartar
+  const isCountdownDone =
+    !activeTimer.isRunning &&
+    activeTimer.mode !== 'cronometro' &&
+    activeTimer.targetSeconds > 0 &&
+    activeTimer.secondsElapsed >= activeTimer.targetSeconds;
+
   const displaySeconds =
     activeTimer.mode === 'cronometro'
       ? activeTimer.secondsElapsed
@@ -79,9 +86,10 @@ export const FloatingTimerWidget: React.FC<FloatingTimerWidgetProps> = ({
         <button
           type="button"
           onClick={activeTimer.isRunning ? onPause : onResume}
-          className="w-8 h-8 rounded-lg bg-zinc-900 text-white hover:bg-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          title={activeTimer.isRunning ? 'Pausar foco' : 'Retomar foco'}
-          aria-label={activeTimer.isRunning ? 'Pausar foco' : 'Retomar foco'}
+          disabled={isCountdownDone}
+          className="w-8 h-8 rounded-lg bg-zinc-900 text-white hover:bg-black disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          title={isCountdownDone ? 'Pomodoro concluído' : activeTimer.isRunning ? 'Pausar foco' : 'Retomar foco'}
+          aria-label={isCountdownDone ? 'Pomodoro concluído' : activeTimer.isRunning ? 'Pausar foco' : 'Retomar foco'}
         >
           {activeTimer.isRunning ? (
             <Pause className="w-3.5 h-3.5" />
@@ -193,23 +201,25 @@ export const FloatingTimerWidget: React.FC<FloatingTimerWidgetProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={activeTimer.isRunning ? onPause : onResume}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-black transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {activeTimer.isRunning ? (
-                <>
-                  <Pause className="w-3.5 h-3.5" />
-                  <span>Pausar</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Retomar</span>
-                </>
-              )}
-            </button>
+            {!isCountdownDone && (
+              <button
+                type="button"
+                onClick={activeTimer.isRunning ? onPause : onResume}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-black transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {activeTimer.isRunning ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    <span>Pausar</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Retomar</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               type="button"
