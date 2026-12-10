@@ -14,12 +14,20 @@ export function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
 }
 
-export function hojeStr(): string {
-  const d = new Date();
+/**
+ * Data no formato AAAA-MM-DD pelo fuso do aparelho.
+ * Não use toISOString() para datas do calendário: ele converte para UTC,
+ * e no Brasil (UTC-3) isso vira o dia seguinte a partir das 21h.
+ */
+export function formatLocalDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function hojeStr(): string {
+  return formatLocalDate(new Date());
 }
 
 export function formatarDataBr(dataStr?: string): string {
@@ -99,7 +107,7 @@ export function getWeekStart(dataStr: string): string {
   if (isNaN(d.getTime())) return 'sem-data';
   const dayOfWeek = (d.getDay() + 6) % 7; // Monday = 0
   d.setDate(d.getDate() - dayOfWeek);
-  return d.toISOString().slice(0, 10);
+  return formatLocalDate(d);
 }
 
 export function addDays(dataStr: string, n: number): string {
@@ -107,7 +115,7 @@ export function addDays(dataStr: string, n: number): string {
   const d = new Date(dataStr + 'T12:00:00');
   if (isNaN(d.getTime())) return hojeStr();
   d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  return formatLocalDate(d);
 }
 
 export function formatarSemanaLabel(weekStartStr: string): string {
@@ -650,7 +658,7 @@ export function distributePlannedDates(
       itemsOnCurrentDay = 0;
     }
 
-    dates.push(current.toISOString().slice(0, 10));
+    dates.push(formatLocalDate(current));
     itemsOnCurrentDay++;
 
     if (itemsOnCurrentDay >= perDay) {

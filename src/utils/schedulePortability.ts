@@ -9,7 +9,7 @@ import {
   TipoEstudo,
   TipoRevisaoEspacada
 } from '../types';
-import { calcularDificuldadeAutomatica, calcularPercentualAcerto, uid } from './helpers';
+import { calcularDificuldadeAutomatica, calcularPercentualAcerto, uid, hojeStr } from './helpers';
 import { validateAndParseBackup } from './storage';
 
 export type TipoEstudoLabel = 'Doutrina' | 'Lei Seca' | 'Jurisprudência';
@@ -507,7 +507,7 @@ export function serializeScheduleToSimpleJSON(
 
   const payload: SimpleScheduleJSON = {
     formato: 'cronograma-cards-v1',
-    exportadoEm: new Date().toISOString().slice(0, 10),
+    exportadoEm: hojeStr(),
     cronograma: {
       nome: cronograma?.nome || 'Meu Cronograma',
       ...(cronograma?.descricao ? { descricao: cronograma.descricao } : {}),
@@ -669,7 +669,7 @@ export function downloadScheduleAsJSON(
 ): void {
   const content = serializeScheduleToSimpleJSON(pontos, cronograma, materiasCores);
   const slug = slugifyFileName(cronograma?.nome || 'cronograma');
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = hojeStr();
   triggerFileDownload(content, `${slug}-${dateStr}.json`, 'application/json');
 }
 
@@ -680,7 +680,7 @@ export function downloadScheduleAsMarkdown(
 ): void {
   const content = serializeScheduleToMarkdown(pontos, cronograma, materiaOrder);
   const slug = slugifyFileName(cronograma?.nome || 'cronograma');
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = hojeStr();
   triggerFileDownload(content, `${slug}-${dateStr}.md`, 'text/markdown');
 }
 

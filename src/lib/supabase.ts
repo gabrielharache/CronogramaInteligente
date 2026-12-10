@@ -12,6 +12,17 @@ export const isSupabaseConfigured = (): boolean => {
   );
 };
 
+// O link de "Esqueci minha senha" volta com type=recovery na URL.
+// Lemos isso antes de criar o cliente, porque o Supabase limpa a URL ao processar o link.
+export const openedFromPasswordRecoveryLink: boolean = (() => {
+  try {
+    return /(^|[#&?])type=recovery(&|$)/.test(window.location.hash) ||
+      /(^|[#&?])type=recovery(&|$)/.test(window.location.search);
+  } catch {
+    return false;
+  }
+})();
+
 // Create client with fallback dummy values if not yet configured, preventing runtime throw
 export const supabase: SupabaseClient = createClient(
   isSupabaseConfigured() ? supabaseUrl : 'https://placeholder.supabase.co',

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { loadTimerSoundEnabled, saveTimerSoundEnabled, playTimerChime } from '../utils/focusTimer';
 import { SessaoEstudo, PontoEstudo, TipoEstudo } from '../types';
 import { 
   Play, 
@@ -47,6 +48,7 @@ interface FocusTimerViewProps {
     marcarComoLido: boolean;
     notas: string;
     tipoEstudo?: TipoEstudo;
+    completedAt?: number | null;
   };
   onStartTimer?: (config: {
     mode: 'cronometro' | 'pomodoro' | 'pausa';
@@ -99,7 +101,11 @@ export const FocusTimerView: React.FC<FocusTimerViewProps> = ({
   const [pomodoroMinutes, setPomodoroMinutes] = useState<number>(50); // Default 50 minutes
   const [marcarComoLido, setMarcarComoLido] = useState<boolean>(true);
   const [sessionNotas, setSessionNotas] = useState<string>('');
-  const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
+  const [isSoundEnabled, setIsSoundEnabledState] = useState<boolean>(() => loadTimerSoundEnabled());
+  const setIsSoundEnabled = (enabled: boolean) => {
+    setIsSoundEnabledState(enabled);
+    saveTimerSoundEnabled(enabled);
+  };
   const [isZenMode, setIsZenMode] = useState<boolean>(false);
   const [selectedTipoEstudo, setSelectedTipoEstudo] = useState<TipoEstudo | undefined>(undefined);
   const [showShortSessionModal, setShowShortSessionModal] = useState<boolean>(false);
@@ -115,23 +121,10 @@ export const FocusTimerView: React.FC<FocusTimerViewProps> = ({
     setEditSessaoAssunto(sessao.assunto);
   };
 
-  // Play pleasant chime with Web Audio API
+  // Sinal sonoro (respeita a preferência de som)
   const playChime = () => {
     if (!isSoundEnabled) return;
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
-      osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.3); // A5
-      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.2);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 1.2);
-    } catch (_) {}
+    playTimerChime();
   };
 
   // Filter study points belonging to selected subject
@@ -189,19 +182,27 @@ export const FocusTimerView: React.FC<FocusTimerViewProps> = ({
     return Math.min(100, Math.round((activeTimer.secondsElapsed / activeTimer.targetSeconds) * 100));
   }, [isTimerFresh, activeTimer.secondsElapsed, activeTimer.targetSeconds]);
 
-  // Check completion of countdown timer
+  // Pomodoro concluído enquanto esta tela está aberta: comemora uma única vez
+  // (o som e o aviso ficam com o App, para tocar em qualquer aba)
+  const lastCompletedAtRef = useRef<number | null | undefined>(incomingActiveTimer?.completedAt);
   useEffect(() => {
-    if (activeTimer.isRunning && activeTimer.mode !== 'cronometro' && activeTimer.secondsElapsed >= activeTimer.targetSeconds && activeTimer.targetSeconds > 0) {
-      playChime();
-      try {
-        confetti({
-          particleCount: 60,
-          spread: 55,
-          origin: { y: 0.6 }
-        });
-      } catch (_) {}
-    }
-  }, [activeTimer.isRunning, activeTimer.secondsElapsed, activeTimer.targetSeconds, activeTimer.mode]);
+    const completedAt = incomingActiveTimer?.completedAt;
+    if (!completedAt || completedAt === lastCompletedAtRef.current) return;
+    lastCompletedAtRef.current = completedAt;
+    try {
+      confetti({
+        particleCount: 60,
+        spread: 55,
+        origin: { y: 0.6 }
+      });
+    } catch (_) {}
+  }, [incomingActiveTimer?.completedAt]);
+
+  const isCountdownDone =
+    !activeTimer.isRunning &&
+    activeTimer.mode !== 'cronometro' &&
+    activeTimer.targetSeconds > 0 &&
+    activeTimer.secondsElapsed >= activeTimer.targetSeconds;
 
   // Handle start
   const handleStart = () => {
@@ -454,7 +455,7 @@ export const FocusTimerView: React.FC<FocusTimerViewProps> = ({
               </button>
             )}
 
-            {!activeTimer.isRunning && activeTimer.secondsElapsed > 0 && (
+            {!activeTimer.isRunning && activeTimer.secondsElapsed > 0 && !isCountdownDone && (
               <button
                 onClick={onResumeTimer}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all cursor-pointer"
