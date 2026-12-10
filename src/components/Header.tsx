@@ -12,7 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  CloudOff
 } from 'lucide-react';
 import { hojeStr } from '../utils/helpers';
 
@@ -31,6 +32,8 @@ interface HeaderProps {
   hasUnsavedChanges?: boolean;
   lastSavedAt?: Date | null;
   autoSaveCountdown?: number | null;
+  saveError?: string | null;
+  onRetrySave?: () => void;
   onManualSave?: () => void;
   onDiscardChanges?: () => void;
   onOpenMobileMenu?: () => void;
@@ -51,6 +54,8 @@ export const Header: React.FC<HeaderProps> = ({
   hasUnsavedChanges = false,
   lastSavedAt = null,
   autoSaveCountdown = null,
+  saveError = null,
+  onRetrySave,
   onManualSave,
   onDiscardChanges,
   onOpenMobileMenu
@@ -194,6 +199,27 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="inline-flex items-center gap-1.5 px-2 py-1 text-xs text-zinc-600">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-500" />
               <span className="hidden sm:inline">Salvando...</span>
+            </div>
+          ) : saveError ? (
+            <div
+              className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-lg"
+              title={`Não foi possível sincronizar com a nuvem (${saveError}). Suas edições estão guardadas neste aparelho e uma nova tentativa é feita automaticamente.`}
+            >
+              <CloudOff className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span className="hidden sm:inline text-[11px] font-semibold text-rose-800 px-0.5 whitespace-nowrap">
+                Falha ao sincronizar
+              </span>
+              {onRetrySave && (
+                <button
+                  type="button"
+                  onClick={onRetrySave}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 px-2 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap"
+                  title="Tentar salvar agora"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Tentar agora</span>
+                </button>
+              )}
             </div>
           ) : hasUnsavedChanges ? (
             <div className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-lg">

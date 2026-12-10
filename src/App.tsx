@@ -17,13 +17,18 @@ import {
 } from './types';
 import { 
   loadLocalUserState, 
-  fetchUserState, 
-  saveUserState, 
+  fetchCloudUserState, 
   saveLocalUserState, 
   saveCloudUserState, 
+  hasLocalUserDraft, 
+  loadSyncMeta, 
+  saveSyncMeta, 
+  statesAreEqual, 
+  exportBackup, 
   getInitialState, 
   getEmptyUserState 
 } from './utils/storage';
+import { isSupabaseConfigured } from './lib/supabase';
 import { uid, hojeStr, addDays, parseEditalMarkdown, parseMarkdownStudyPoints, distributePlannedDates, SmartEditalHierarchy, calcularDificuldadeAutomatica, calcularPercentualAcerto } from './utils/helpers';
 import { normalizarGabaritoParaQuestao } from './utils/simuladoParser';
 import { COLOR_PALETTE } from './data/seed';
@@ -66,13 +71,17 @@ import { SplitPontoModal } from './components/modals/SplitPontoModal';
 import { BulkEditModal } from './components/modals/BulkEditModal';
 import { ErroModal, ErroFormPayload, ErroPrefillContext } from './components/modals/ErroModal';
 import { SimuladoImportModal } from './components/modals/SimuladoImportModal';
+import { SyncConflictModal, SyncConflictOrigem } from './components/modals/SyncConflictModal';
 
 interface CronogramaDashboardProps {
   userId?: string;
 }
 
 function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
-  const [state, setState] = useState<AppState>(() => loadLocalUserState(userId));
+  // Rascunho local lido na abertura: base para saber se houve edição antes da nuvem responder
+  const [initialLocalState] = useState<AppState>(() => loadLocalUserState(userId));
+  const hadLocalDraftRef = useRef<boolean>(hasLocalUserDraft(userId));
+  const [state, setState] = useState<AppState>(initialLocalState);
   const [activeTab, setActiveTab] = useState<TabMode>('hoje');
   const [theme, setTheme] = useState<'light' | 'dark' | 'sepia'>(() => {
     const saved = localStorage.getItem('estante_estudos_theme');
@@ -364,10 +373,21 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   }, []);
 
   // State persistence: Auto-save at 30s, manual save, and revert capabilities
-  const [lastSavedState, setLastSavedState] = useState<AppState>(() => loadLocalUserState(userId));
+  const isCloudSync = Boolean(userId) && isSupabaseConfigured();
+  const [lastSavedState, setLastSavedState] = useState<AppState>(initialLocalState);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [autoSaveCountdown, setAutoSaveCountdown] = useState<number | null>(null);
+  // Versão da nuvem (updated_at) em que o estado deste aparelho se baseia
+  const [cloudVersion, setCloudVersion] = useState<string | null>(null);
+  // true quando já lemos a nuvem e não há conflito pendente: só então salvamos
+  const [syncReady, setSyncReady] = useState<boolean>(!isCloudSync);
+  const [syncConflict, setSyncConflict] = useState<{
+    origem: SyncConflictOrigem;
+    cloudState: AppState;
+    cloudVersion: string;
+  } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -375,63 +395,257 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
   lastSavedStateRef.current = lastSavedState;
   const isSavingRef = useRef(isSaving);
   isSavingRef.current = isSaving;
+  const cloudVersionRef = useRef<string | null>(null);
+  const syncReadyRef = useRef<boolean>(!isCloudSync);
+  const initialLoadDoneRef = useRef<boolean>(!isCloudSync);
+  const loadingCloudRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const failureCountRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
+  const retrySyncRef = useRef<() => void>(() => {});
 
   // Determine if there are pending unsaved changes compared to the cloud version
   const hasUnsavedChanges = useMemo(() => {
     return JSON.stringify(state) !== JSON.stringify(lastSavedState);
   }, [state, lastSavedState]);
 
+  const applyCloudVersion = useCallback((version: string | null) => {
+    cloudVersionRef.current = version;
+    setCloudVersion(version);
+    if (version) {
+      const d = new Date(version);
+      setLastSavedAt(isNaN(d.getTime()) ? new Date() : d);
+    }
+  }, []);
+
+  const markSyncReady = useCallback((ready: boolean) => {
+    syncReadyRef.current = ready;
+    setSyncReady(ready);
+  }, []);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearSyncFailure = useCallback(() => {
+    failureCountRef.current = 0;
+    clearRetryTimer();
+    setSaveError(null);
+  }, [clearRetryTimer]);
+
+  // Falha ao ler ou salvar na nuvem: avisa e agenda nova tentativa (5s, 15s, 30s, depois a cada 60s)
+  const reportSyncFailure = useCallback((message: string, kind: 'carregar' | 'salvar') => {
+    const RETRY_DELAYS_SECONDS = [5, 15, 30, 60];
+    const isFirstFailure = failureCountRef.current === 0;
+    const delay = RETRY_DELAYS_SECONDS[Math.min(failureCountRef.current, RETRY_DELAYS_SECONDS.length - 1)];
+    failureCountRef.current += 1;
+    setSaveError(message || 'Erro de conexão');
+    if (isFirstFailure) {
+      setToastNotification(
+        kind === 'salvar'
+          ? 'Não consegui salvar na nuvem. Suas edições continuam neste aparelho e vou tentar de novo sozinho.'
+          : 'Não consegui carregar a versão da nuvem. Você pode continuar editando, e vou tentar de novo sozinho.'
+      );
+      setTimeout(() => setToastNotification(null), 6000);
+    }
+    clearRetryTimer();
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null;
+      retrySyncRef.current();
+    }, delay * 1000);
+  }, [clearRetryTimer]);
+
+  // Core save routine to Supabase (só grava se a nuvem ainda estiver na versão conhecida)
+  const executeCloudSave = useCallback(async (stateToSave: AppState) => {
+    if (isSavingRef.current) return;
+    if (!syncReadyRef.current) {
+      // Ainda não lemos a nuvem (ou há conflito aberto): não dá para salvar com segurança
+      if (!initialLoadDoneRef.current) retrySyncRef.current();
+      return;
+    }
+    isSavingRef.current = true;
+    setIsSaving(true);
+    try {
+      const res = await saveCloudUserState(stateToSave, userId, cloudVersionRef.current);
+      if (!isMountedRef.current) return;
+      if (res.status === 'saved') {
+        applyCloudVersion(res.version);
+        setLastSavedState(stateToSave);
+        setAutoSaveCountdown(null);
+        clearSyncFailure();
+      } else if (res.status === 'conflict') {
+        clearSyncFailure();
+        markSyncReady(false);
+        setSyncConflict({ origem: 'salvamento', cloudState: res.cloud.state, cloudVersion: res.cloud.version });
+      } else {
+        reportSyncFailure(res.error, 'salvar');
+      }
+    } catch (err: any) {
+      console.error('Error saving state to Supabase:', err);
+      reportSyncFailure(err?.message || 'Erro inesperado', 'salvar');
+    } finally {
+      isSavingRef.current = false;
+      if (isMountedRef.current) setIsSaving(false);
+    }
+  }, [userId, applyCloudVersion, clearSyncFailure, markSyncReady, reportSyncFailure]);
+
+  // Lê a nuvem ao abrir e compara com o rascunho deste aparelho antes de trocar qualquer coisa
+  const loadFromCloud = useCallback(async () => {
+    if (!userId || initialLoadDoneRef.current || loadingCloudRef.current) return;
+    loadingCloudRef.current = true;
+    try {
+      const res = await fetchCloudUserState(userId);
+      if (!isMountedRef.current) return;
+      if (res.status === 'error') {
+        reportSyncFailure(res.error, 'carregar');
+        return;
+      }
+      initialLoadDoneRef.current = true;
+      clearSyncFailure();
+
+      const local = stateRef.current;
+      const editedSinceOpen = local !== initialLocalState;
+      const meta = loadSyncMeta(userId);
+
+      if (res.status === 'missing') {
+        // Usuário sem linha na nuvem: cria com o rascunho local, se houver, ou vazio
+        const keepLocal = hadLocalDraftRef.current || editedSinceOpen;
+        const toSave = keepLocal ? local : getEmptyUserState();
+        if (!keepLocal) {
+          setState(toSave);
+          setLastSavedState(toSave);
+        }
+        applyCloudVersion(null);
+        markSyncReady(true);
+        void executeCloudSave(toSave);
+        return;
+      }
+
+      const adoptCloud = () => {
+        setState(res.state);
+        setLastSavedState(res.state);
+        saveLocalUserState(res.state, userId);
+        applyCloudVersion(res.version);
+        markSyncReady(true);
+      };
+
+      if (statesAreEqual(local, res.state)) {
+        adoptCloud();
+        return;
+      }
+
+      // Sem metadados (versão anterior do app), um rascunho diferente da nuvem pode ter edições não salvas
+      const localHasUnsavedEdits = editedSinceOpen || (meta ? meta.dirty : hadLocalDraftRef.current);
+      if (!localHasUnsavedEdits) {
+        adoptCloud();
+        return;
+      }
+
+      if (meta?.baseVersion && meta.baseVersion === res.version) {
+        // A nuvem não mudou desde a última sincronização deste aparelho:
+        // o rascunho local é mais novo e segue para a nuvem no próximo salvamento
+        setLastSavedState(res.state);
+        applyCloudVersion(res.version);
+        markSyncReady(true);
+        return;
+      }
+
+      // Os dois lados mudaram: pergunta qual manter
+      setLastSavedState(res.state);
+      setSyncConflict({ origem: 'abertura', cloudState: res.state, cloudVersion: res.version });
+    } catch (err: any) {
+      console.error('Error fetching cloud state:', err);
+      if (isMountedRef.current) reportSyncFailure(err?.message || 'Erro inesperado', 'carregar');
+    } finally {
+      loadingCloudRef.current = false;
+    }
+  }, [userId, initialLocalState, applyCloudVersion, clearSyncFailure, executeCloudSave, markSyncReady, reportSyncFailure]);
+
+  // Nova tentativa: termina a leitura inicial ou reenvia o que ainda não foi salvo
+  retrySyncRef.current = () => {
+    if (!initialLoadDoneRef.current) {
+      void loadFromCloud();
+      return;
+    }
+    if (!syncReadyRef.current) return;
+    if (JSON.stringify(stateRef.current) !== JSON.stringify(lastSavedStateRef.current)) {
+      void executeCloudSave(stateRef.current);
+    } else {
+      clearSyncFailure();
+    }
+  };
+
+  const handleRetrySaveNow = useCallback(() => {
+    clearRetryTimer();
+    retrySyncRef.current();
+  }, [clearRetryTimer]);
+
   // Sync state with cloud when user logs in or mounts
   useEffect(() => {
-    let isMounted = true;
-    if (userId) {
-      fetchUserState(userId).then(({ state: cloudState, updatedAt }) => {
-        if (isMounted && cloudState) {
-          setState(cloudState);
-          setLastSavedState(cloudState);
-          if (updatedAt) {
-            setLastSavedAt(new Date(updatedAt));
-          } else {
-            setLastSavedAt(new Date());
-          }
-        }
-      }).catch(err => {
-        console.error('Error fetching cloud state:', err);
-      });
+    isMountedRef.current = true;
+    if (isCloudSync) {
+      void loadFromCloud();
     }
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
+      clearRetryTimer();
     };
-  }, [userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Ao voltar a conexão, tenta de novo na hora
+  useEffect(() => {
+    const handleOnline = () => {
+      if (retryTimerRef.current !== null) {
+        clearRetryTimer();
+        retrySyncRef.current();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [clearRetryTimer]);
 
   // Always update local storage draft immediately so browser refresh/crash never loses data
   useEffect(() => {
     saveLocalUserState(state, userId);
   }, [state, userId]);
 
-  // Core save routine to Supabase
-  const executeCloudSave = useCallback(async (stateToSave: AppState) => {
-    if (isSavingRef.current) return;
-    setIsSaving(true);
-    try {
-      const res = await saveCloudUserState(stateToSave, userId);
-      if (res.success) {
-        setLastSavedState(stateToSave);
-        setLastSavedAt(res.updatedAt ? new Date(res.updatedAt) : new Date());
-        setAutoSaveCountdown(null);
-      }
-    } catch (err) {
-      console.error('Error saving state to Supabase:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [userId]);
+  // Guarda em que versão da nuvem o rascunho se baseia e se ele tem edições não enviadas
+  useEffect(() => {
+    if (!isCloudSync || !syncReady) return;
+    saveSyncMeta({ baseVersion: cloudVersion, dirty: hasUnsavedChanges }, userId);
+  }, [isCloudSync, syncReady, cloudVersion, hasUnsavedChanges, userId]);
+
+  const handleKeepLocalVersion = useCallback(() => {
+    if (!syncConflict) return;
+    // A versão da nuvem vista no aviso passa a ser a base; o envio só grava se ela não mudou de novo
+    setLastSavedState(syncConflict.cloudState);
+    applyCloudVersion(syncConflict.cloudVersion);
+    setSyncConflict(null);
+    markSyncReady(true);
+    void executeCloudSave(stateRef.current);
+  }, [syncConflict, applyCloudVersion, markSyncReady, executeCloudSave]);
+
+  const handleUseCloudVersion = useCallback(() => {
+    if (!syncConflict) return;
+    setState(syncConflict.cloudState);
+    setLastSavedState(syncConflict.cloudState);
+    saveLocalUserState(syncConflict.cloudState, userId);
+    applyCloudVersion(syncConflict.cloudVersion);
+    setAutoSaveCountdown(null);
+    setSyncConflict(null);
+    markSyncReady(true);
+  }, [syncConflict, userId, applyCloudVersion, markSyncReady]);
 
   // Manual save trigger (Header button or Ctrl+S)
   const handleManualSave = useCallback(() => {
     if (!hasUnsavedChanges || isSavingRef.current) return;
+    clearRetryTimer();
     executeCloudSave(stateRef.current);
-  }, [hasUnsavedChanges, executeCloudSave]);
+  }, [hasUnsavedChanges, executeCloudSave, clearRetryTimer]);
 
   // Revert/discard changes to last saved cloud state
   const handleDiscardChanges = useCallback(() => {
@@ -440,7 +654,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
     setState(restored);
     saveLocalUserState(restored, userId);
     setAutoSaveCountdown(null);
-  }, [hasUnsavedChanges, userId]);
+    clearSyncFailure();
+  }, [hasUnsavedChanges, userId, clearSyncFailure]);
 
   // 30-second Auto-save mechanism with visual countdown
   useEffect(() => {
@@ -469,7 +684,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       clearInterval(countdownInterval);
       clearTimeout(autoSaveTimer);
     };
-  }, [hasUnsavedChanges, state, executeCloudSave]);
+    // lastSavedState entra aqui para reagendar quando houve edição durante um salvamento
+  }, [hasUnsavedChanges, state, lastSavedState, executeCloudSave]);
 
   // Shortcut: Ctrl+S / Cmd+S to save manually
   useEffect(() => {
@@ -477,13 +693,14 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (hasUnsavedChanges && !isSavingRef.current) {
+          clearRetryTimer();
           executeCloudSave(stateRef.current);
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasUnsavedChanges, executeCloudSave]);
+  }, [hasUnsavedChanges, executeCloudSave, clearRetryTimer]);
 
   // Warn user when closing tab if there are unsaved cloud changes
   useEffect(() => {
@@ -1939,6 +2156,8 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
           hasUnsavedChanges={hasUnsavedChanges}
           lastSavedAt={lastSavedAt}
           autoSaveCountdown={autoSaveCountdown}
+          saveError={saveError}
+          onRetrySave={handleRetrySaveNow}
           onManualSave={handleManualSave}
           onDiscardChanges={handleDiscardChanges}
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
@@ -2494,6 +2713,19 @@ function CronogramaDashboard({ userId }: CronogramaDashboardProps) {
         />
       )}
 
+      {/* Conflito entre este aparelho e a nuvem */}
+      {syncConflict && (
+        <SyncConflictModal
+          origem={syncConflict.origem}
+          localState={state}
+          cloudState={syncConflict.cloudState}
+          cloudVersion={syncConflict.cloudVersion}
+          onKeepLocal={handleKeepLocalVersion}
+          onUseCloud={handleUseCloudVersion}
+          onDownloadLocalCopy={() => exportBackup(stateRef.current)}
+        />
+      )}
+
       {/* Global Toast Notification */}
       {toastNotification && (
         <div className="fixed top-6 right-6 z-50 bg-zinc-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-zinc-700 flex items-center gap-2.5 animate-in fade-in slide-in-from-top-3 duration-200">
@@ -2520,7 +2752,12 @@ function MainAppContent() {
     return <AuthPage />;
   }
 
-  return <CronogramaDashboard userId={user?.id} />;
+  // key: ao trocar de conta, o painel reabre do zero com o rascunho e a nuvem dessa conta
+  return (
+    <React.Fragment key={user?.id ?? 'convidado'}>
+      <CronogramaDashboard userId={user?.id} />
+    </React.Fragment>
+  );
 }
 
 export default function App() {

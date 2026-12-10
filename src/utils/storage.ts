@@ -690,14 +690,80 @@ export function loadLocalUserState(userId?: string): AppState {
   }
 }
 
-// Carregamento assíncrono com sincronização do Supabase
-export async function fetchUserState(userId?: string): Promise<{ state: AppState; fromCloud: boolean; updatedAt?: string }> {
-  const localState = loadLocalUserState(userId);
+// ---------------------------------------------------------------------------
+// Sincronização com a nuvem (Supabase)
+//
+// Cada aparelho guarda, junto com o rascunho local, a "versão" da nuvem em que
+// esse rascunho se baseia (o valor de updated_at da linha no Supabase) e se há
+// edições ainda não enviadas. Isso permite:
+//  - ao abrir o app, não trocar um rascunho local mais novo pela nuvem;
+//  - ao salvar, gravar só se a nuvem ainda estiver na versão esperada, para que
+//    um aparelho com dados antigos não sobrescreva o trabalho de outro.
+// ---------------------------------------------------------------------------
 
-  if (!userId || !isSupabaseConfigured()) {
-    return { state: localState, fromCloud: false };
+export interface SyncMeta {
+  /** updated_at da nuvem em que o rascunho local se baseia (texto exato vindo do banco). */
+  baseVersion: string | null;
+  /** true quando o rascunho local tem edições ainda não enviadas à nuvem. */
+  dirty: boolean;
+}
+
+const getSyncMetaKey = (userId?: string): string => `${getUserStorageKey(userId)}_sync`;
+
+export function hasLocalUserDraft(userId?: string): boolean {
+  try {
+    return localStorage.getItem(getUserStorageKey(userId)) !== null;
+  } catch {
+    return false;
   }
+}
 
+export function loadSyncMeta(userId?: string): SyncMeta | null {
+  try {
+    const raw = localStorage.getItem(getSyncMetaKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return {
+      baseVersion: typeof parsed?.baseVersion === 'string' ? parsed.baseVersion : null,
+      dirty: Boolean(parsed?.dirty)
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSyncMeta(meta: SyncMeta, userId?: string): void {
+  try {
+    localStorage.setItem(getSyncMetaKey(userId), JSON.stringify(meta));
+  } catch (err) {
+    console.error('Error saving sync metadata to localStorage:', err);
+  }
+}
+
+// JSON com chaves ordenadas: o JSONB do Postgres não preserva a ordem das chaves,
+// então comparar com JSON.stringify comum acusaria diferença onde não há.
+function stableStringify(value: any): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(v => (v === undefined ? 'null' : stableStringify(v))).join(',')}]`;
+  }
+  const keys = Object.keys(value).filter(k => value[k] !== undefined).sort();
+  return `{${keys.map(k => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+}
+
+export function statesAreEqual(a: AppState, b: AppState): boolean {
+  return stableStringify(a) === stableStringify(b);
+}
+
+export type CloudFetchResult =
+  | { status: 'found'; state: AppState; version: string }
+  | { status: 'missing' }
+  | { status: 'error'; error: string };
+
+// Lê a versão atual da nuvem, sem mexer no rascunho local
+export async function fetchCloudUserState(userId: string): Promise<CloudFetchResult> {
   try {
     const { data, error } = await supabase
       .from('user_schedules')
@@ -706,25 +772,16 @@ export async function fetchUserState(userId?: string): Promise<{ state: AppState
       .maybeSingle();
 
     if (error) {
-      console.warn('Supabase fetch error, using local state:', error.message);
-      return { state: localState, fromCloud: false };
+      console.warn('Supabase fetch error:', error.message);
+      return { status: 'error', error: error.message };
     }
-
-    // Se usuário não possui registro no Supabase, é um novo usuário: inicializa vazio
     if (!data) {
-      const emptyState = getEmptyUserState();
-      // Salva estado vazio no Supabase para inicializar
-      await saveUserState(emptyState, userId);
-      return { state: emptyState, fromCloud: true };
+      return { status: 'missing' };
     }
-
-    const cloudState = validateState(data.state, true);
-    // Atualiza cache local
-    localStorage.setItem(getUserStorageKey(userId), JSON.stringify(cloudState));
-    return { state: cloudState, fromCloud: true, updatedAt: data.updated_at };
-  } catch (err) {
-    console.error('Error in fetchUserState:', err);
-    return { state: localState, fromCloud: false };
+    return { status: 'found', state: validateState(data.state, true), version: String(data.updated_at) };
+  } catch (err: any) {
+    console.error('Error in fetchCloudUserState:', err);
+    return { status: 'error', error: err?.message || 'Erro inesperado ao ler a nuvem' };
   }
 }
 
@@ -738,41 +795,79 @@ export function saveLocalUserState(state: AppState, userId?: string): void {
   }
 }
 
-// Salvamento na nuvem do Supabase
-export async function saveCloudUserState(state: AppState, userId?: string): Promise<{ success: boolean; updatedAt?: string; error?: string }> {
+export type CloudSaveResult =
+  | { status: 'saved'; version: string }
+  | { status: 'conflict'; cloud: { state: AppState; version: string } }
+  | { status: 'error'; error: string };
+
+const UNIQUE_VIOLATION = '23505';
+
+/**
+ * Salva na nuvem só se ela ainda estiver na versão `baseVersion`.
+ * - baseVersion = null: a linha ainda não existe (usuário novo) e é criada.
+ * - Se outro aparelho salvou antes, devolve 'conflict' com a versão atual da nuvem
+ *   e não grava nada.
+ */
+export async function saveCloudUserState(
+  state: AppState,
+  userId: string | undefined,
+  baseVersion: string | null
+): Promise<CloudSaveResult> {
   if (!userId || !isSupabaseConfigured()) {
-    return { success: true, updatedAt: new Date().toISOString() };
+    return { status: 'saved', version: new Date().toISOString() };
   }
 
   try {
-    const updatedAt = new Date().toISOString();
-    const { error } = await supabase
+    if (baseVersion) {
+      // O gatilho set_updated_at do banco troca updated_at por NOW(); o valor enviado
+      // aqui só garante que a versão mude mesmo onde o gatilho não exista.
+      const { data, error } = await supabase
+        .from('user_schedules')
+        .update({ state, updated_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('updated_at', baseVersion)
+        .select('updated_at');
+
+      if (error) {
+        console.error('Error saving state to Supabase:', error.message);
+        return { status: 'error', error: error.message };
+      }
+      if (data && data.length > 0) {
+        return { status: 'saved', version: String(data[0].updated_at) };
+      }
+      // Nenhuma linha na versão esperada: outro aparelho salvou, ou a linha sumiu.
+    }
+
+    const current = await fetchCloudUserState(userId);
+    if (current.status === 'error') {
+      return { status: 'error', error: current.error };
+    }
+    if (current.status === 'found') {
+      return { status: 'conflict', cloud: { state: current.state, version: current.version } };
+    }
+
+    const { data, error } = await supabase
       .from('user_schedules')
-      .upsert(
-        {
-          user_id: userId,
-          state: state,
-          updated_at: updatedAt
-        },
-        { onConflict: 'user_id' }
-      );
+      .insert({ user_id: userId, state })
+      .select('updated_at')
+      .single();
 
     if (error) {
+      if (error.code === UNIQUE_VIOLATION) {
+        // Outro aparelho criou a linha ao mesmo tempo.
+        const again = await fetchCloudUserState(userId);
+        if (again.status === 'found') {
+          return { status: 'conflict', cloud: { state: again.state, version: again.version } };
+        }
+      }
       console.error('Error saving state to Supabase:', error.message);
-      return { success: false, error: error.message };
+      return { status: 'error', error: error.message };
     }
-    return { success: true, updatedAt };
+    return { status: 'saved', version: String(data.updated_at) };
   } catch (err: any) {
     console.error('Unexpected error saving state to Supabase:', err);
-    return { success: false, error: err?.message || 'Erro inesperado ao salvar no Supabase' };
+    return { status: 'error', error: err?.message || 'Erro inesperado ao salvar no Supabase' };
   }
-}
-
-// Salvamento completo no localStorage e Supabase
-export async function saveUserState(state: AppState, userId?: string): Promise<boolean> {
-  saveLocalUserState(state, userId);
-  const result = await saveCloudUserState(state, userId);
-  return result.success;
 }
 
 // Exportar e Importar Backup JSON
